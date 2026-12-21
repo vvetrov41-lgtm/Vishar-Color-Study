@@ -383,36 +383,22 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
 // ---------------------------------------------------------------------------------------------
-// Mixing recipes for the pipette: 1–3 inks mixed in a cap plus mixing solution, with the same
-// Kubelka–Munk model as art paints (mixing.ts). Thinning is modelled as more skin showing
-// through: the skin (or the design's paper) is the thinner. The result is the colour of fresh
-// ink in skin of that tone; healed colour differs and is not predicted.
-
-
-/** Id of the thinner (mixing solution) in recipe parts. */
-export const THINNER = 'thinner';
+// Mixing recipes for the pipette: 1–3 inks of the brand mixed in a cap, no mixing solution, with
+// the same Kubelka–Munk model as art paints (mixing.ts). White ink is an ordinary ink here. The
+// result is the colour of the mixed ink as on its swatch; healed colour in skin is not predicted.
 
 export interface InkMix extends Recipes {
-  /** Share of white ink and of thinner in each precise / simple recipe, for the warnings. */
+  /** Share of white ink in each precise / simple recipe, for the warning. */
   white: { precise: number[]; simple: number[] };
-  thinner: { precise: number[]; simple: number[] };
 }
 
-/**
- * Recipes for a colour from the given inks (ids; very-low-confidence colours are left out
- * except black and white). substrate: the skin tone the design is checked on, sRGB.
- */
-export function inkMixRecipes(lab: Lab, ids: string[], substrate: readonly number[] = labToSrgb(...SKIN)): InkMix {
+/** Recipes for a colour from the given inks (ids; very-low-confidence colours are left out except black and white). */
+export function inkMixRecipes(lab: Lab, ids: string[]): InkMix {
   const pool = ids.map(inkById).filter((i): i is Ink => !!i && usable(i));
-  const skin = srgbToLab(substrate[0], substrate[1], substrate[2]);
-  const r = findRecipes(pool.map((i) => ({ id: i.id, lab: i.lab })), lab, { diluent: { id: THINNER, lab: skin }, preselect: 12 });
-  const share = (list: Recipes['precise'], test: (id: string) => boolean) => list.map((x) => x.parts.filter((p) => test(p.id)).reduce((s, p) => s + p.frac, 0));
+  const r = findRecipes(pool.map((i) => ({ id: i.id, lab: i.lab })), lab, { preselect: 14 });
   const isWhite = (id: string) => inkById(id)?.family === 'white';
-  return {
-    ...r,
-    white: { precise: share(r.precise, isWhite), simple: share(r.simple, isWhite) },
-    thinner: { precise: share(r.precise, (id) => id === THINNER), simple: share(r.simple, (id) => id === THINNER) },
-  };
+  const share = (list: Recipes['precise']) => list.map((x) => x.parts.filter((p) => isWhite(p.id)).reduce((s, p) => s + p.frac, 0));
+  return { ...r, white: { precise: share(r.precise), simple: share(r.simple) } };
 }
 
 /** Usable inks of a brand ('' = all) for mixing, minus the ones the studio does not have. */
