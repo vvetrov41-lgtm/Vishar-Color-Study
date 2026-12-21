@@ -12,7 +12,7 @@
   import { inSet, nearestPaints, paintAlternatives, parseArtCatalogue, type ArtCatalogue, type ArtPaint, type ArtSet } from '../src/core/artpaints';
   import { findRecipes, matchLevel, MIXABLE_TYPES, type Recipes } from '../src/core/mixing';
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
-  import { alternatives, evenTones, GREY_SERIES, INK_BRANDS, inkById, inkRecipe, nearestInks } from '../src/core/pigments';
+  import { alternatives, brandInkIds, evenTones, GREY_SERIES, INK_BRANDS, inkById, inkMixRecipes, nearestInks, THINNER, type InkMix } from '../src/core/pigments';
   import { HINTS } from './hints';
   // The author's profile, a small link under the title. Empty url hides it.
   const INSTAGRAM = { url: 'https://www.instagram.com/vladimir_vishar/', handle: '@vladimir_vishar' };
@@ -459,6 +459,20 @@
     } finally { mixBusy = false; }
   }
   const paintById = (id: string) => artCat?.paints.find((p) => p.id === id);
+
+  // Tattoo ink mixes for the pipette in Тату → Пигменты, with warning thresholds the master sets.
+  let inkPool = $state<'set' | 'brand'>('set');
+  let inkMix = $state<{ key: string; r: InkMix } | null>(null);
+  const INK_WARN_KEY = 'vishar.inkWarn';
+  let inkWarn = $state<{ thin: number; white: number }>((() => {
+    try { return { thin: 70, white: 25, ...JSON.parse(localStorage.getItem(INK_WARN_KEY) ?? '{}') }; } catch { return { thin: 70, white: 25 }; }
+  })());
+  $effect(() => { try { localStorage.setItem(INK_WARN_KEY, JSON.stringify(inkWarn)); } catch { /* private mode */ } });
+  async function runInkMix(lab: [number, number, number], pool: string[], sub: readonly number[] | null, key: string) {
+    mixBusy = true;
+    await new Promise((r) => setTimeout(r, 30));
+    try { inkMix = { key, r: sub ? inkMixRecipes(lab, pool, sub) : inkMixRecipes(lab, pool) }; } finally { mixBusy = false; }
+  }
 
   // Ink whose alternatives are open in Тату → Пигменты.
   let altFor: string | null = $state(null);
@@ -1762,14 +1776,60 @@
           {@const k = pg.tonesL.reduce((b, L, j) => (Math.abs(L - c.lab[0]) < Math.abs(pg.tonesL[b] - c.lab[0]) ? j : b), 0)}
           <p class="muted">{t('card.bgNearest', { L: Math.round(c.lab[0]), tone: pg.series >= 0 ? GREY_SERIES[pg.series].names[k] : t('pig.toneN', { n: k + 1 }).toLowerCase(), tl: pg.tonesL[k] })}</p>
         {:else}
-          {@const rec = inkRecipe(c.rgb, set.map((k) => k.id))}
-          {#if rec}
-            <p class="muted">{t('card.recipe', { de: rec.dE })}</p>
-            <div class="row"><span class="dot" style="background: {rec.hex}"></span><span>{rec.inks.length ? rec.inks.map((k) => `${k.name} ${k.pct}%`).join(' + ') : t('pig.bareSkin').toLowerCase()}</span></div>
-            {#each rec.inks as k}
-              {@const j = set.findIndex((s) => s.id === k.id)}
-              {#if j >= 0}<button class="inkrow" class:on={pg.focus === j} onclick={() => focusPigment(j)}><span class="dot" style="background: {k.hex}"></span><span>{t('card.showInk', { name: k.name })}</span></button>{/if}
+          {@const usePool = inkPool === 'set' && set.length ? 'set' : 'brand'}
+          {@const pool = usePool === 'set' ? [...new Set([...set.map((k) => k.id), ...pg.include])] : brandInkIds(pg.brand, pg.excluded)}
+          {@const sub = vs.tattoo.skin.use ? skinRgb(vs.tattoo.skin) : null}
+          {@const ikey = `${c.codes.HEX}|${pool.join(',')}|${sub?.join(',') ?? ''}`}
+          <p class="muted">{t('ink.mixTitle')} {@render i('inkMix')}</p>
+          <div class="seg">
+            <button class:active={usePool === 'set'} disabled={!set.length} onclick={() => (inkPool = 'set')}>{t('ink.fromSet')}</button>
+            <button class:active={usePool === 'brand'} onclick={() => (inkPool = 'brand')}>{pg.brand || t('common.allBrands')}</button>
+          </div>
+          {#if inkMix?.key === ikey}
+            {@const R = inkMix.r}
+            {@const list = R[mixMode]}
+            <div class="seg">
+              <button class:active={mixMode === 'precise'} onclick={() => (mixMode = 'precise')}>{t('mix.precise')}</button>
+              <button class:active={mixMode === 'simple'} onclick={() => (mixMode = 'simple')}>{t('mix.simple')}</button>
+            </div>
+            {#each list as r, k}
+              {@const thin = Math.round(R.thinner[mixMode][k] * 100)}
+              {@const white = Math.round(R.white[mixMode][k] * 100)}
+              {@const byPhoto = r.parts.filter((p) => p.id !== THINNER && inkById(p.id)?.conf !== 'm').map((p) => inkById(p.id)?.name)}
+              <div class="recipe">
+                <div class="row">
+                  <span class="dot" style="background: {c.codes.HEX}" title={t('mix.target')}></span>→<span class="dot" style="background: {r.hex}" title={t('mix.result')}></span>
+                  <span>ΔE {num(r.dE)} · {t(`mix.${matchLevel(r.dE)}` as Key)}</span>
+                </div>
+                {#each r.parts as part}
+                  {@const amount = mixMode === 'simple' && part.parts ? t('mix.parts', { n: part.parts }) : `${Math.round(part.frac * 100)}%`}
+                  {#if part.id === THINNER}
+                    <div class="inkrow"><span class="dot thinner"></span><span><b>{amount}</b> {t('ink.thinner')}{mixMode === 'simple' ? ` · ${Math.round(part.frac * 100)}%` : ''}</span></div>
+                  {:else}
+                    {@const ink = inkById(part.id)}
+                    {@const j = set.findIndex((s) => s.id === part.id)}
+                    {#if j >= 0}
+                      <button class="inkrow" class:on={pg.focus === j} onclick={() => focusPigment(j)} title={t('card.showInk', { name: ink?.name ?? '' })}><span class="dot" style="background: {ink?.hex}"></span><span><b>{amount}</b> {ink?.name} <span class="muted">· {ink?.brand} · {ink?.line}{mixMode === 'simple' ? ` · ${Math.round(part.frac * 100)}%` : ''}</span></span></button>
+                    {:else}
+                      <div class="inkrow"><span class="dot" style="background: {ink?.hex}"></span><span><b>{amount}</b> {ink?.name} <span class="muted">· {ink?.brand} · {ink?.line}{mixMode === 'simple' ? ` · ${Math.round(part.frac * 100)}%` : ''}</span></span></div>
+                    {/if}
+                  {/if}
+                {/each}
+                {#if thin >= inkWarn.thin}<p class="warn">⚠ {t('ink.warnThin', { p: thin })}</p>{/if}
+                {#if white >= inkWarn.white}<p class="warn">⚠ {t('ink.warnWhite', { p: white })}</p>{/if}
+                {#if byPhoto.length}<p class="muted">{t('ink.warnBottle', { names: byPhoto.join(', ') })}</p>{/if}
+              </div>
             {/each}
+            {#if list[0] && list[0].dE > pg.farDE}<p class="muted">{t('mix.farHint')}</p>{/if}
+            <p class="muted">{sub ? t('ink.onTone') : t('ink.onPaper')} {t('ink.healNote')}</p>
+            <details>
+              <summary>{t('ink.thresholds')}</summary>
+              <label class="row"><span>{t('ink.warnThinAt')}</span> <b>{inkWarn.thin}%</b><input type="range" min="30" max="100" step="5" bind:value={inkWarn.thin} /></label>
+              <label class="row"><span>{t('ink.warnWhiteAt')}</span> <b>{inkWarn.white}%</b><input type="range" min="5" max="100" step="5" bind:value={inkWarn.white} /></label>
+            </details>
+            <p class="muted">{t('mix.stats', { n: R.considered, ms: R.ms })}</p>
+          {:else}
+            <button class="primary" disabled={mixBusy} onclick={() => runInkMix(c.lab, pool, sub, ikey)}>{mixBusy ? t('mix.busy') : t('mix.run')}</button>
           {/if}
           <p class="muted">{t('card.nearestInks', { brand: pg.brand || t('common.allBrands') })}</p>
           {#each nearestInks(c.lab, pg.brand, 5, pg.excluded) as a}
@@ -1800,7 +1860,7 @@
                 </div>
                 {#each r.parts as part}
                   {@const pt = paintById(part.id)}
-                  <div class="inkrow"><span class="dot" style="background: {pt?.hex}"></span><span><b>{mixMode === 'simple' && part.parts ? t('mix.parts', { n: part.parts }) : `${Math.round(part.frac * 100)}%`}</b> {pt?.name} <span class="muted">· {pt?.brand}{mixMode === 'simple' ? ` · ${Math.round(part.frac * 100)}%` : ''}</span></span></div>
+                  <div class="inkrow"><span class="dot" style="background: {pt?.hex}"></span><span><b>{mixMode === 'simple' && part.parts ? t('mix.parts', { n: part.parts }) : `${Math.round(part.frac * 100)}%`}</b> {pt?.name} <span class="muted">· {pt?.brand} · {pt?.line}{mixMode === 'simple' ? ` · ${Math.round(part.frac * 100)}%` : ''}</span></span></div>
                 {/each}
               </div>
             {/each}
@@ -2193,6 +2253,8 @@
   .minesearch { width: 100%; margin: 6px 0; }
   .minelist { max-height: 280px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
   .minelist .check { display: flex; align-items: center; margin: 4px 0; font-size: 13px; }
+  .warn { color: #b45309; font-size: 13px; margin: 2px 0; }
+  .dot.thinner { background: repeating-linear-gradient(45deg, #fff 0 3px, #d8d8d8 3px 6px); }
   .recipe { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
   .pairs .row { font-size: 13px; }
   .pairs .weak { color: var(--accent); }

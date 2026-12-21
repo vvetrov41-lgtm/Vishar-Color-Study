@@ -186,22 +186,41 @@ const d76 = (a: Lab, b: Lab) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] 
 interface Cand { idx: number[]; frac: number[]; d: number }
 
 /** Recipes for a target colour from a palette (typically 3–20 paints; larger sets are preselected). */
-export function findRecipes(palette: MixPaint[], target: Lab, opt: { variants?: number; maxPaints?: 2 | 3 } = {}): Recipes {
+export interface RecipeOptions {
+  variants?: number;
+  maxPaints?: 2 | 3;
+  /** Paints considered from a large palette (default 16). */
+  preselect?: number;
+  /**
+   * A thinner that may join any recipe without counting as a paint: for tattoo ink, the skin
+   * the diluted ink sits in (mixing solution lets more of it through). Its id appears in parts.
+   */
+  diluent?: MixPaint;
+}
+
+export function findRecipes(palette: MixPaint[], target: Lab, opt: RecipeOptions = {}): Recipes {
   const t0 = performance.now();
   const variants = opt.variants ?? 3, maxPaints = opt.maxPaints ?? 3;
-  const paints = preselect(palette, target);
-  const ks = paints.map(ksFor);
+  const paints = preselect(palette.filter((p) => p.id !== opt.diluent?.id), target, opt.preselect ?? 16);
   const n = paints.length;
+  if (opt.diluent) paints.push(opt.diluent);
+  const ks = paints.map(ksFor);
+  const dil = opt.diluent ? n : -1;
+  // Dilutions tried on the grid (share of thinner in the whole mix); refined afterwards.
+  const DIL = opt.diluent ? [0, 0.4, 0.7, 0.9] : [0];
   const buf = new Float64Array(NW);
   const labAt = (idx: number[], frac: number[]) => reflectanceToLab(mixReflectance(idx.map((i) => ks[i]), frac, buf));
 
   // Coarse search, ΔE76 on the grid; keep the best candidate per paint set.
   const bestBySet = new Map<string, Cand>();
-  const keep = (idx: number[], frac: number[]) => {
-    const d = d76(labAt(idx, frac), target);
-    const key = idx.join(',');
-    const cur = bestBySet.get(key);
-    if (!cur || d < cur.d) bestBySet.set(key, { idx, frac, d });
+  const keep = (idx0: number[], frac0: number[]) => {
+    for (const w of DIL) {
+      const idx = w ? [...idx0, dil] : idx0, frac = w ? [...frac0.map((f) => f * (1 - w)), w] : frac0;
+      const d = d76(labAt(idx, frac), target);
+      const key = idx0.join(',');
+      const cur = bestBySet.get(key);
+      if (!cur || d < cur.d) bestBySet.set(key, { idx, frac, d });
+    }
   };
   for (let i = 0; i < n; i++) keep([i], [1]);
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (const s of STEPS) keep([i, j], [s, 1 - s]);
@@ -231,9 +250,11 @@ export function findRecipes(palette: MixPaint[], target: Lab, opt: { variants?: 
   const simpleAll: Array<Recipe & { score: number }> = [];
   for (const c of cands.slice(0, 25)) {
     let best: (Recipe & { score: number }) | null = null;
-    for (const parts of partSets(c.idx.length)) {
-      const r = toRecipe(c.idx, parts.map((p) => p), parts);
-      const score = r.dE + 0.7 * (c.idx.length - 1);
+    // With a thinner the simple search also tries the recipe without it.
+    const sets = [c.idx, ...(c.idx.includes(dil) && c.idx.length > 2 ? [c.idx.filter((i) => i !== dil)] : [])];
+    for (const idx of sets) for (const parts of partSets(idx.length)) {
+      const r = toRecipe(idx, parts.map((p) => p), parts);
+      const score = r.dE + 0.7 * (idx.filter((i) => i !== dil).length - 1);
       if (!best || score < best.score) best = { ...r, score };
     }
     if (best) simpleAll.push(best);
@@ -284,11 +305,16 @@ export function findRecipes(palette: MixPaint[], target: Lab, opt: { variants?: 
 }
 
 const EASY = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20];
-const PART_SETS: Record<number, number[][]> = { 1: [[1]], 2: [], 3: [] };
+const PART_SETS: Record<number, number[][]> = { 1: [[1]], 2: [], 3: [], 4: [] };
 // Either every part ≤ 6, or one base paint (any of EASY) with 1–3 parts of the others.
 const easy = (ps: number[]) => ps.every((v) => v <= 6) || ps.filter((v) => v > 3).length <= 1;
 for (const a of EASY) for (const b of EASY) if (gcd(a, b) === 1 && easy([a, b])) PART_SETS[2].push([a, b]);
 for (const a of EASY) for (const b of EASY) for (const c of EASY) if (gcd(gcd(a, b), c) === 1 && easy([a, b, c])) PART_SETS[3].push([a, b, c]);
+// Three paints and a thinner: smaller counts only, to keep the search short.
+const EASY4 = [1, 2, 3, 4, 6, 8];
+for (const a of EASY4) for (const b of EASY4) for (const c of EASY4) for (const d of EASY4) {
+  if (gcd(gcd(a, b), gcd(c, d)) === 1) PART_SETS[4].push([a, b, c, d]);
+}
 function partSets(n: number) { return PART_SETS[n]; }
 function gcd(a: number, b: number): number { return b ? gcd(b, a % b) : a; }
 

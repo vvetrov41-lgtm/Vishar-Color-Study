@@ -167,6 +167,19 @@ try {
           await page.locator('section.card.controls').last().scrollIntoViewIfNeeded();
           await snap(`tattoo-${tool}`);
           await scan(`tattoo ${tool}`);
+          if (tool === 'pigments') {
+            // Pipette on the design: a tattoo ink mix with thinner and the healing note.
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.42);
+            await page.mouse.click(box.x + 2, box.y + 2);
+            await page.getByRole('button', { name: /Подобрать смесь|Find a mix|Buscar mezcla/ }).click();
+            await page.locator('.recipe').first().waitFor({ timeout: 20000 });
+            check(await page.locator('.recipe').count() >= 1, `${lang}: tattoo ink mix gives recipes`);
+            await page.locator('.recipe').first().scrollIntoViewIfNeeded();
+            await snap('tattoo-ink-mix');
+            await scan('tattoo ink mix');
+            await page.evaluate(() => window.scrollTo(0, 0));
+          }
         }
         continue;
       }
