@@ -1870,10 +1870,14 @@
             <button class="primary" disabled={mixBusy} onclick={() => runMix(c.lab, key)}>{mixBusy ? t('mix.busy') : t('mix.run')}</button>
           {/if}
         {:else if artSet.type}
+          <button class="primary" disabled>{t('mix.run')}</button>
           <p class="muted">{t('mix.notOpaque')}</p>
         {/if}
       {:else}
         <p class="muted">{t('card.choosePaints')}</p>
+        <p class="muted">{t('mix.fromAll')} {@render i('mix')}</p>
+        <button class="primary" disabled>{t('mix.run')}</button>
+        <p class="muted">{t('mix.needPaints')}</p>
       {/if}
       {#if compareA}
         {@const d = compareColors(compareA.rgb, c.rgb)}

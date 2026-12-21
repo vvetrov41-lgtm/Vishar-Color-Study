@@ -342,6 +342,7 @@ export const es: Record<keyof typeof ru, string> = {
   'mix.farHint': 'Con estas pinturas no se llega a este color. Añade una más cercana en tono o más limpia.',
   'mix.notOpaque': 'Las recetas de mezcla son para pinturas cubrientes: óleo, acrílico, gouache.',
   'mix.stats': 'Pinturas probadas: {n} · {ms} ms',
+  'mix.needPaints': 'Para activarlo: pestaña Paleta → Pinturas → óleo, acrílico o gouache. Para tintas de tatuaje: Tatuaje → Pigmentos → toca el diseño.',
   'ink.mixTitle': 'Mezcla de tintas de tatuaje',
   'ink.fromSet': 'tintas del diseño',
   'ink.thinner': 'diluyente',

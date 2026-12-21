@@ -342,6 +342,7 @@ export const en: Record<keyof typeof ru, string> = {
   'mix.farHint': 'These paints can’t reach this colour. Add a paint closer in hue or cleaner in colour.',
   'mix.notOpaque': 'Mix recipes work for opaque paints: oil, acrylic, gouache.',
   'mix.stats': 'Paints tried: {n} · {ms} ms',
+  'mix.needPaints': 'To enable it: Palette tab → Paints → oil, acrylic or gouache. For tattoo inks: Tattoo → Pigments → tap the design.',
   'ink.mixTitle': 'Tattoo ink mix',
   'ink.fromSet': 'design inks',
   'ink.thinner': 'mixing solution',
