@@ -9,7 +9,9 @@
   import { DEFAULT_VIEW, type ViewState } from '../src/core/view';
   import { DEFAULT_TATTOO, SKIN_TONES, type TattooTool } from '../src/core/tattoo';
   import { NEUTRAL, OWN_TONE, skinRgb, tileAt, type Calibration } from '../src/core/skin';
-  import { nearestPaints, paintAlternatives, parseArtCatalogue, type ArtCatalogue, type ArtPaint, type ArtSet } from '../src/core/artpaints';
+  import { inSet, nearestPaints, paintAlternatives, parseArtCatalogue, type ArtCatalogue, type ArtPaint, type ArtSet } from '../src/core/artpaints';
+  import { findRecipes, matchLevel, MIXABLE_TYPES, type Recipes } from '../src/core/mixing';
+  import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
   import { alternatives, evenTones, GREY_SERIES, INK_BRANDS, inkById, inkRecipe, nearestInks } from '../src/core/pigments';
   import { HINTS } from './hints';
   // The author's profile, a small link under the title. Empty url hides it.
@@ -427,6 +429,36 @@
   }
   const artBrands = $derived(artCat && artSet.type ? [...new Set(artCat.paints.filter((p) => p.type === artSet.type).map((p) => p.brand))].sort() : []);
   const artOn = $derived(!!artCat && !!artSet.type);
+
+  // «Мои краски» (per paint type and brand) and mixing recipes for opaque paints.
+  let mine = $state<Record<string, string[]>>(loadMine());
+  let mineEdit = $state(false);
+  let mineQuery = $state('');
+  const mineIds = $derived(mine[setKey(artSet)] ?? []);
+  const setPaints = $derived(artOn ? artCat!.paints.filter((p) => inSet(p, artSet)) : []);
+  const minePaints = $derived(setPaints.filter((p) => mineIds.includes(p.id)));
+  const mixable = $derived(artOn && MIXABLE_TYPES.includes(artSet.type));
+  const MINE_LIST = 150;
+  const mineFound = $derived.by(() => {
+    const q = mineQuery.trim().toLowerCase();
+    return q ? setPaints.filter((p) => `${p.name} ${p.pigmentKey} ${p.line} ${p.brand}`.toLowerCase().includes(q)) : setPaints;
+  });
+  function setMine(ids: string[]) {
+    mine = { ...mine, [setKey(artSet)]: ids.slice(0, MAX_MINE) };
+    saveMine($state.snapshot(mine));
+  }
+  let mix = $state<{ key: string; r: Recipes } | null>(null);
+  let mixBusy = $state(false);
+  let mixMode = $state<'precise' | 'simple'>('precise');
+  async function runMix(lab: [number, number, number], key: string) {
+    mixBusy = true;
+    await new Promise((r) => setTimeout(r, 30)); // let «Считаю…» paint first
+    try {
+      const pool = (minePaints.length ? minePaints : setPaints).map((p) => ({ id: p.id, lab: p.lab }));
+      mix = { key, r: findRecipes(pool, lab) };
+    } finally { mixBusy = false; }
+  }
+  const paintById = (id: string) => artCat?.paints.find((p) => p.id === id);
 
   // Ink whose alternatives are open in Тату → Пигменты.
   let altFor: string | null = $state(null);
@@ -1629,6 +1661,40 @@
           </div>
         </div>
       {/if}
+      {#if mixable}
+        <div class="row">
+          <span>{t('mine.title')} {@render i('mine')}</span>
+          <b>{mineIds.length ? t('mine.count', { n: mineIds.length, max: MAX_MINE }) : '—'}</b>
+          <button onclick={() => (mineEdit = !mineEdit)}>{mineEdit ? t('mine.done') : t('mine.edit')}</button>
+        </div>
+        {#if minePaints.length}
+          <div class="minedots">{#each minePaints as p}<span class="dot" style="background: {p.hex}" title={p.name}></span>{/each}</div>
+        {:else}
+          <p class="muted">{t('mine.empty')}</p>
+        {/if}
+        {#if mineEdit}
+          <div class="row">
+            <span>{t('mine.presets')}</span>
+            <div class="seg">
+              {#each Object.keys(PRESETS) as id}<button onclick={() => setMine(palettePreset(artCat!, artSet, id).map((p) => p.id))}>{t(`preset.${id}` as Key)}</button>{/each}
+              <button onclick={() => setMine([])}>{t('mine.clear')}</button>
+            </div>
+          </div>
+          <input class="minesearch" type="search" placeholder={t('mine.search')} bind:value={mineQuery} />
+          <div class="minelist">
+            {#each mineFound.slice(0, MINE_LIST) as p (p.id)}
+              {@const on = mineIds.includes(p.id)}
+              <label class="check">
+                <input type="checkbox" checked={on} disabled={!on && mineIds.length >= MAX_MINE}
+                  onchange={() => setMine(on ? mineIds.filter((x) => x !== p.id) : [...mineIds, p.id])} />
+                <span class="dot" style="background: {p.hex}"></span>
+                <span>{p.name} <span class="muted">· {p.line}{p.pigmentKey ? ` · ${p.pigmentKey}` : ''}{artSet.brand ? '' : ` · ${p.brand}`}</span></span>
+              </label>
+            {/each}
+          </div>
+          {#if mineFound.length > MINE_LIST}<p class="muted">{t('mine.more', { n: MINE_LIST })}</p>{/if}
+        {/if}
+      {/if}
     {/if}
     <label class="row"><span>Dominant {@render i('pal.dominant')}</span> <b>{pparams.dominant}</b><input type="range" min="3" max="12" bind:value={pparams.dominant} /></label>
     <label class="row"><span>Range {@render i('pal.range')}</span> <b>{pparams.range}</b><input type="range" min="3" max="12" bind:value={pparams.range} /></label>
@@ -1717,6 +1783,35 @@
       {:else if artOn}
         <p class="muted">{t('card.nearestPaints')}</p>
         {#each nearestPaints(artCat!, artSet, c.lab, 3) as m}{@render paintRow(m.paint, m.dE)}{/each}
+        {#if mixable}
+          {@const key = `${c.codes.HEX}|${setKey(artSet)}|${mineIds.join(',')}`}
+          <p class="muted">{minePaints.length ? t('mix.title') : t('mix.fromAll')} {@render i('mix')}</p>
+          {#if mix?.key === key}
+            {@const list = mix.r[mixMode]}
+            <div class="seg">
+              <button class:active={mixMode === 'precise'} onclick={() => (mixMode = 'precise')}>{t('mix.precise')}</button>
+              <button class:active={mixMode === 'simple'} onclick={() => (mixMode = 'simple')}>{t('mix.simple')}</button>
+            </div>
+            {#each list as r}
+              <div class="recipe">
+                <div class="row">
+                  <span class="dot" style="background: {c.codes.HEX}" title={t('mix.target')}></span>→<span class="dot" style="background: {r.hex}" title={t('mix.result')}></span>
+                  <span>ΔE {num(r.dE)} · {t(`mix.${matchLevel(r.dE)}` as Key)}</span>
+                </div>
+                {#each r.parts as part}
+                  {@const pt = paintById(part.id)}
+                  <div class="inkrow"><span class="dot" style="background: {pt?.hex}"></span><span><b>{mixMode === 'simple' && part.parts ? t('mix.parts', { n: part.parts }) : `${Math.round(part.frac * 100)}%`}</b> {pt?.name} <span class="muted">· {pt?.brand}{mixMode === 'simple' ? ` · ${Math.round(part.frac * 100)}%` : ''}</span></span></div>
+                {/each}
+              </div>
+            {/each}
+            {#if list[0] && list[0].dE > 5}<p class="muted">{t('mix.farHint')}</p>{/if}
+            <p class="muted">{t('mix.stats', { n: mix.r.considered, ms: mix.r.ms })}</p>
+          {:else}
+            <button class="primary" disabled={mixBusy} onclick={() => runMix(c.lab, key)}>{mixBusy ? t('mix.busy') : t('mix.run')}</button>
+          {/if}
+        {:else if artSet.type}
+          <p class="muted">{t('mix.notOpaque')}</p>
+        {/if}
       {:else}
         <p class="muted">{t('card.choosePaints')}</p>
       {/if}
@@ -2094,6 +2189,11 @@
   .diag > section { border-top: 1px solid var(--line); padding: 10px 0 2px; margin-top: 10px; }
   select { font: inherit; font-size: 14px; flex: 1; min-width: 160px; padding: 5px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
   .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+  .minedots { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0; }
+  .minesearch { width: 100%; margin: 6px 0; }
+  .minelist { max-height: 280px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+  .minelist .check { display: flex; align-items: center; margin: 4px 0; font-size: 13px; }
+  .recipe { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
   .pairs .row { font-size: 13px; }
   .pairs .weak { color: var(--accent); }
   .hist { width: 100%; height: 64px; display: block; margin-top: 8px; }
