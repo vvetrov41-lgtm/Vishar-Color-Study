@@ -13,7 +13,8 @@
     "test:gpu": "node scripts/gpu-parity.mjs",
     "test:offline": "node scripts/offline-check.mjs",
     "test:full": "node scripts/full-export-check.mjs",
-    "test:ui": "node scripts/ui-check.mjs"
+    "test:ui": "node scripts/ui-check.mjs",
+    "test:edit": "node scripts/edit-check.mjs"
   },
   "dependencies": {
     "comlink": "^4.4.2"

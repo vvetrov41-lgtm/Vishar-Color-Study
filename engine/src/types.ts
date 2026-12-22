@@ -1,3 +1,4 @@
+import type { PhotoEdits } from './core/edit';
 import type { GridParams } from './core/grid';
 import type { ColorInfo } from './core/colorinfo';
 import type { ImageInfo } from './core/imageinfo';
@@ -16,6 +17,8 @@ export interface OpenOptions {
   workLong?: number;
   /** Memory budget for a fallback full decode, MB. */
   budgetMB?: number;
+  /** Editor edits (crop, rotation, colour) the working copy is made with. */
+  edits?: PhotoEdits | null;
 }
 
 export interface OpenResult {
@@ -26,6 +29,8 @@ export interface OpenResult {
   method: 'decode-to-size' | 'full-decode+downscale';
   warnings: string[];
   timings: Record<string, number>;
+  /** Size of the edited photo at full resolution, when edits are applied. */
+  edited?: { width: number; height: number };
 }
 
 export interface ViewResult {

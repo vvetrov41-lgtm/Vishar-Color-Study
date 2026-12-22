@@ -81,6 +81,21 @@ try {
     await snap('color-card');
     await scan('color card');
 
+    // Photo editor: the sheet opens, its three tabs are translated, «Cancel» leaves the photo as it was.
+    await page.locator('.chain button', { hasText: /Редактор|Editor/ }).click();
+    await page.locator('.editor .handle').first().waitFor();
+    await snap('editor-crop');
+    await scan('editor crop');
+    await page.locator('.editor .tabs button').nth(1).click();
+    await snap('editor-adjust');
+    await scan('editor adjust');
+    await page.locator('.editor .tabs button').nth(2).click();
+    await page.waitForTimeout(1500);
+    await snap('editor-filters');
+    await scan('editor filters');
+    await page.locator('.editor .bar button').first().click();
+    check(await page.locator('.editor').count() === 0, `${lang}: editor closes on Cancel`);
+
     // Compare A/B: the card puts colours into A and B, the sheet gives a one-line verdict.
     {
       const card = page.locator('section.card').filter({ has: page.locator('h2', { hasText: /Цвет|Colour|Color/ }) });

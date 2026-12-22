@@ -14,6 +14,8 @@
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
   import { alternatives, brandInkIds, evenTones, GREY_SERIES, INK_BRANDS, inkById, inkMixRecipes, nearestInks, type InkMix } from '../src/core/pigments';
   import { HINTS } from './hints';
+  import Editor from './Editor.svelte';
+  import { editSummary, isIdentity, NO_EDITS, type PhotoEdits } from '../src/core/edit';
   // The author's profile, a small link under the title. Empty url hides it.
   const INSTAGRAM = { url: 'https://www.instagram.com/vladimir_vishar/', handle: '@vladimir_vishar' };
   import { i18n, LANGS, num, plural, setLang, t, type Key } from './i18n.svelte';
@@ -123,7 +125,7 @@
   let slider = $state({ n: 0, max: 0, sum: 0, samples: [] as number[] });
   let stall = $state({ max: 0 });
   let parity: ParityReport | null = $state(null);
-  let lastBlob: { blob: Blob; label: string } | null = null;
+  let lastBlob: { blob: Blob; label: string; edits?: PhotoEdits } | null = null;
 
   // Stage 2: pipette, palette, colour card, compare, Highlight.
   let stageW = $state(0);
@@ -226,7 +228,36 @@
 
   // Work chain: the original, then each result taken into work. A result becomes the photo every
   // section works on (at working-copy resolution), so e.g. pigments follow a calibrated version.
-  let chain: Array<{ label: string; blob: Blob }> = $state([]);
+  let chain: Array<{ label: string; blob: Blob; edits?: PhotoEdits }> = $state([]);
+  // Editor (crop, turn, colour): edits belong to the photo at the top of the chain. A result
+  // taken into work already has them baked in, so its own edits start empty.
+  let editing = $state(false);
+  let editMsg = $state('');
+  const topEdits = $derived(chain[chain.length - 1]?.edits ?? NO_EDITS);
+  const editList = $derived(editSummary(chain[chain.length - 1]?.edits).map((k) => t(`edit.sum.${k}` as Key)).join(', '));
+
+  async function applyEdits(next: PhotoEdits) {
+    editing = false;
+    const top = chain[chain.length - 1];
+    if (!top || !engine) return;
+    const ed = isIdentity(next) ? undefined : next;
+    if (JSON.stringify(ed ?? null) === JSON.stringify(top.edits ?? null)) return;
+    const hadPalette = !!palette;
+    await openBlob(top.blob, top.label, true, ed, t('busy.edit'));
+    if (error) return;
+    chain = [...chain.slice(0, -1), { ...top, edits: ed }];
+    // Everything tied to pixels of the old working copy is recomputed or dropped.
+    palette = null; markerCheck = null; current = null; picked = null; loupeAt = null;
+    vs.values.highlight = -1;
+    vs.tattoo.pigments.focus = -1;
+    zoom = { s: 1, x: 0, y: 0 };
+    editMsg = ed ? t('edit.applied', { list: editSummary(ed).map((k) => t(`edit.sum.${k}` as Key)).join(', ') }) : '';
+    if (hadPalette) {
+      await runPalette();
+      editMsg = [editMsg, t('edit.markers')].filter(Boolean).join(' · ');
+    }
+    void saveChain();
+  }
 
   /** Step names are stored as keys (`notan`, `tattoo:skin`) and shown in the current language. */
   function stepName(): string {
@@ -267,8 +298,9 @@
   async function stepBack(toStart = false) {
     if (chain.length < 2) return;
     const next = toStart ? chain.slice(0, 1) : chain.slice(0, -1), top = next[next.length - 1];
-    await openBlob(top.blob, top.label, true);
+    await openBlob(top.blob, top.label, true, top.edits);
     chain = next;
+    editMsg = '';
     palette = null; current = null; picked = null;
     void saveChain();
   }
@@ -300,9 +332,17 @@
     }
   }
 
+  /**
+   * The chain for saving. Not $state.snapshot: it structured-clones each Blob into a new object,
+   * so the store no longer recognised saved images and rewrote (and deleted) them on every save.
+   */
+  function plainChain() {
+    return chain.map((c) => ({ label: c.label, blob: c.blob, edits: c.edits ? ($state.snapshot(c.edits) as PhotoEdits) : undefined }));
+  }
+
   async function saveChain() {
     if (!project || !chain.length) return;
-    const m = await saveProject({ id: project.id, name: project.name, chain: $state.snapshot(chain) as typeof chain, view: $state.snapshot(vs) });
+    const m = await saveProject({ id: project.id, name: project.name, chain: plainChain(), view: $state.snapshot(vs) });
     project = { id: m.id, name: m.name };
     await refreshProjects();
   }
@@ -314,7 +354,7 @@
       // Asked once, on the first save: without it Safari may clear the data after 7 days unused.
       if (storage && !storage.persisted) await askPersist();
       const name = opened.label.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '') || t('proj.defaultName');
-      const m = await saveProject({ name, chain: $state.snapshot(chain) as typeof chain, view: $state.snapshot(vs) });
+      const m = await saveProject({ name, chain: plainChain(), view: $state.snapshot(vs) });
       project = { id: m.id, name: m.name };
       projectMsg = t('proj.saved', { name: m.name });
       await refreshProjects();
@@ -328,11 +368,11 @@
   async function openProject(p: ProjectMeta) {
     busy = t('busy.openProject', { name: p.name });
     try {
-      const steps = await Promise.all(p.steps.map(async (s) => ({ label: s.label, blob: await getBlob(s.key) })));
+      const steps = await Promise.all(p.steps.map(async (s) => ({ label: s.label, blob: await getBlob(s.key), edits: s.edits })));
       if (!steps.length) throw new Error('в проекте нет фото');
       loadingProject = true;
       const top = steps[steps.length - 1];
-      await openBlob(top.blob, top.label);
+      await openBlob(top.blob, top.label, false, top.edits);
       Object.assign(vs, JSON.parse(JSON.stringify(p.view)) as ViewState);
       section = (TABS.some(([k]) => k === vs.view) ? vs.view : 'original') as Section;
       chain = steps;
@@ -590,6 +630,10 @@
           },
           full: async (opts?: { tile?: number; budgetMB?: number; grid?: boolean }) => { const r = await engine!.exportFull({ ...opts, grid: opts?.grid ? exportGrid() : null }); return { ...r, blob: undefined, bytes: Array.from(new Uint8Array(await r.blob.arrayBuffer())) }; },
           work: async (withGrid = false) => Array.from(new Uint8Array(await (await engine!.exportWork(withGrid ? exportGrid() : null)).arrayBuffer())),
+          edit: async (e: Partial<PhotoEdits> | null) => {
+            await applyEdits(e ? { ...NO_EDITS, ...e } : { ...NO_EDITS });
+            return { work: last?.work, edited: opened?.edited, chain: $state.snapshot(chain).map((c) => ({ label: c.label, edits: c.edits ?? null })), msg: editMsg, error };
+          },
           sw: () => $state.snapshot(swInfo),
           net: () => { auditNetwork(); return $state.snapshot(net); },
         },
@@ -598,17 +642,18 @@
   });
 
   /** keep: re-open of the same photo after the selftest, measurements made on it stay. */
-  async function openBlob(blob: Blob, label: string, keep = false) {
+  async function openBlob(blob: Blob, label: string, keep = false, edits?: PhotoEdits, busyText?: string) {
     if (!engine) return;
     error = '';
-    busy = t('busy.opening', { name: label });
-    lastBlob = { blob, label };
+    busy = busyText ?? t('busy.opening', { name: label });
+    lastBlob = { blob, label, edits };
+    if (!keep) editMsg = '';
     if (!keep) vs.tattoo.tool = 'design';
     if (!keep && !loadingProject) project = null;
     stall.max = 0;
     const t0 = performance.now();
     try {
-      const r = await engine.open(blob);
+      const r = await engine.open(blob, { edits: edits ? $state.snapshot(edits) as PhotoEdits : null });
       const v = await engine.setView($state.snapshot(vs));
       // Let the timer catch up so a stall during decode is counted.
       await new Promise((res) => setTimeout(res, 50));
@@ -900,7 +945,7 @@
       parity = await engine.selftest(FIXTURES);
       opened = null;
       last = null;
-      if (lastBlob) await openBlob(lastBlob.blob, lastBlob.label, true);
+      if (lastBlob) await openBlob(lastBlob.blob, lastBlob.label, true, lastBlob.edits);
       // The first-open timings belong to the original open, not the re-open after the test.
       const now = opened as typeof before;
       if (now && before) opened = { ...now, firstFrameMs: before.firstFrameMs, stallMs: before.stallMs };
@@ -1237,10 +1282,12 @@
         <button onclick={() => stepBack()} disabled={!!busy}>{t('chain.back')}</button>
         <button onclick={() => stepBack(true)} disabled={!!busy}>{t('chain.toOriginal')}</button>
       {/if}
+      <button onclick={() => (editing = true)} disabled={!!busy || !engine}>{t('edit.open')}</button>
       <button onclick={exportView} disabled={!!busy}>⤓ PNG</button>
       <button class:active={grid.on} aria-pressed={grid.on} onclick={() => { grid.on = !grid.on; gridOpen = grid.on; }}># {t('grid.title')}</button>
       {@render i('chain')}
     </div>
+    {#if editMsg || editList}<p class="muted">{editMsg || t('edit.applied', { list: editList })} {@render i('edit')}</p>{/if}
     {#if fullInfo}<p class="muted">{fullInfo}</p>{/if}
   {/if}
 
@@ -2093,6 +2140,11 @@
       <p>{hints[hint][1]}</p>
       <button onclick={() => (hint = null)}>{t('common.gotIt')}</button>
     </div>
+  {/if}
+
+  {#if editing && engine && opened}
+    <Editor {engine} initial={$state.snapshot(topEdits) as PhotoEdits} source={{ width: opened.info.width, height: opened.info.height }}
+      onDone={(e) => void applyEdits(e)} onCancel={() => (editing = false)} />
   {/if}
 
   {#if intro}

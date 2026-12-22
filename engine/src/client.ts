@@ -1,6 +1,7 @@
 // Main-thread side of the engine. Owns no pixels: it forwards view states to the
 // Worker and coalesces slider input so the Worker never builds a backlog.
 
+import type { PhotoEdits } from './core/edit';
 import * as Comlink from 'comlink';
 import type { GridParams } from './core/grid';
 import type { ViewState } from './core/view';
@@ -8,7 +9,10 @@ import type { PaletteParams } from './core/palette';
 import type { Caps, FullExport, FullExportOptions, OpenOptions, OpenResult, PaletteResult, ParityReport, PickResult, StencilExport, SvgExport, ViewResult } from './types';
 import type { EngineApi } from './worker/engine.worker';
 
+type PreviewWaiter = { ok: (r: EditPreview | null) => void; fail: (e: unknown) => void };
 type Resolver = { ok: (r: ViewResult) => void; fail: (e: unknown) => void };
+
+export type EditPreview = Awaited<ReturnType<EngineApi['editPreview']>>;
 
 export class EngineClient {
   private inflight = false;
@@ -41,6 +45,39 @@ export class EngineClient {
 
   open(blob: Blob, opts?: OpenOptions): Promise<OpenResult> {
     return this.api.open(blob, opts);
+  }
+
+  private previewBusy = false;
+  private previewNext: { edits: PhotoEdits; long: number; waiters: PreviewWaiter[] } | null = null;
+
+  /**
+   * Editor preview (the whole photo, turned and colour-corrected). Latest wins: while one is
+   * being made, newer requests replace the queued one and the replaced ones get null.
+   */
+  editPreview(edits: PhotoEdits, long = 1200): Promise<EditPreview | null> {
+    return new Promise((ok, fail) => {
+      if (this.previewBusy) {
+        for (const w of this.previewNext?.waiters ?? []) w.ok(null);
+        this.previewNext = { edits, long, waiters: [{ ok, fail }] };
+        return;
+      }
+      void this.runPreview(edits, long, [{ ok, fail }]);
+    });
+  }
+
+  private async runPreview(edits: PhotoEdits, long: number, waiters: PreviewWaiter[]) {
+    this.previewBusy = true;
+    try {
+      const res = await this.api.editPreview(edits, long);
+      for (const w of waiters) w.ok(res);
+    } catch (e) {
+      for (const w of waiters) w.fail(e);
+    } finally {
+      this.previewBusy = false;
+    }
+    const next = this.previewNext;
+    this.previewNext = null;
+    if (next) void this.runPreview(next.edits, next.long, next.waiters);
   }
 
   async resize(cssW: number, cssH: number, dpr: number, bg?: [number, number, number]): Promise<void> {
