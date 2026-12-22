@@ -8,6 +8,7 @@
 import { enc, labToSrgb, SRGB_TO_LINEAR, srgbToLab } from './color';
 import { deltaE2000, type Lab } from './colorinfo';
 import catalogue from './inks.json';
+import { findRecipes, type Recipes } from './mixing';
 import type { SimplifyParams } from './simplify';
 
 export type Confidence = 'm' | 'l' | 'v';
@@ -380,3 +381,26 @@ export function focusOn(rgba: Uint8ClampedArray, index: Int8Array, focus: number
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+// ---------------------------------------------------------------------------------------------
+// Mixing recipes for the pipette: 1–3 inks of the brand mixed in a cap, no mixing solution, with
+// the same Kubelka–Munk model as art paints (mixing.ts). White ink is an ordinary ink here. The
+// result is the colour of the mixed ink as on its swatch; healed colour in skin is not predicted.
+
+export interface InkMix extends Recipes {
+  /** Share of white ink in each precise / simple recipe, for the warning. */
+  white: { precise: number[]; simple: number[] };
+}
+
+/** Recipes for a colour from the given inks (ids; very-low-confidence colours are left out except black and white). */
+export function inkMixRecipes(lab: Lab, ids: string[]): InkMix {
+  const pool = ids.map(inkById).filter((i): i is Ink => !!i && usable(i));
+  const r = findRecipes(pool.map((i) => ({ id: i.id, lab: i.lab })), lab, { preselect: 14 });
+  const isWhite = (id: string) => inkById(id)?.family === 'white';
+  const share = (list: Recipes['precise']) => list.map((x) => x.parts.filter((p) => isWhite(p.id)).reduce((s, p) => s + p.frac, 0));
+  return { ...r, white: { precise: share(r.precise), simple: share(r.simple) } };
+}
+
+/** Usable inks of a brand ('' = all) for mixing, minus the ones the studio does not have. */
+export const brandInkIds = (brand: string, excluded: string[] = []) =>
+  INKS.filter((i) => usable(i) && (!brand || i.brand === brand) && !excluded.includes(i.id)).map((i) => i.id);

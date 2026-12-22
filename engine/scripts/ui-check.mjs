@@ -164,6 +164,32 @@ try {
         const first = (await cmp.locator('.cmpslot .lbl').first().innerText()).slice(4);
         const want = (await page.locator('section.card.controls .swatches button').first().getAttribute('aria-label')).split(': ')[1];
         check(first === want, `${lang}: palette swatch fills compare slot A (${first} = ${want})`);
+        // Art paints: oil, one brand, the split-primary preset, then a mixing recipe for a picked colour.
+        const sel = page.locator('section.card.controls select');
+        await sel.first().selectOption('oil');
+        await page.locator('section.card.controls select option', { hasText: 'Winsor & Newton' }).first().waitFor({ state: 'attached', timeout: 30000 });
+        await sel.nth(1).selectOption({ label: 'Winsor & Newton' });
+        await page.locator('section.card.controls button', { hasText: /^(Выбрать|Choose|Elegir)$/ }).click();
+        await page.locator('section.card.controls button', { hasText: /Тёплый и холодный|Split primary|Cálido y frío/ }).click();
+        const nMine = await page.locator('.minedots .dot').count();
+        check(nMine >= 7, `${lang}: split-primary preset puts ${nMine} oil paints in «my paints»`);
+        await page.locator('.minelist').scrollIntoViewIfNeeded();
+        await snap('my-paints');
+        await scan('my paints');
+        await page.locator('section.card.controls button', { hasText: /^(Готово|Done|Listo)$/ }).click();
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.42);
+        await page.mouse.click(box.x + 2, box.y + 2);
+        await page.getByRole('button', { name: /Подобрать смесь|Find a mix|Buscar mezcla/ }).click();
+        await page.locator('.recipe').first().waitFor({ timeout: 15000 });
+        const nRec = await page.locator('.recipe').count();
+        check(nRec >= 1, `${lang}: mixing gives ${nRec} recipes`);
+        await page.locator('.recipe').first().scrollIntoViewIfNeeded();
+        await snap('mix-recipe');
+        await scan('mix recipe');
+        await page.getByRole('button', { name: /^(просто|simple|sencilla)$/ }).click();
+        await snap('mix-simple');
+        await page.evaluate(() => window.scrollTo(0, 0));
       }
       if (view === 'highlight') {
         await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.42);
@@ -176,6 +202,19 @@ try {
           await page.locator('section.card.controls').last().scrollIntoViewIfNeeded();
           await snap(`tattoo-${tool}`);
           await scan(`tattoo ${tool}`);
+          if (tool === 'pigments') {
+            // Pipette on the design: a tattoo ink mix with thinner and the healing note.
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.42);
+            await page.mouse.click(box.x + 2, box.y + 2);
+            await page.getByRole('button', { name: /Подобрать смесь|Find a mix|Buscar mezcla/ }).click();
+            await page.locator('.recipe').first().waitFor({ timeout: 20000 });
+            check(await page.locator('.recipe').count() >= 1, `${lang}: tattoo ink mix gives recipes`);
+            await page.locator('.recipe').first().scrollIntoViewIfNeeded();
+            await snap('tattoo-ink-mix');
+            await scan('tattoo ink mix');
+            await page.evaluate(() => window.scrollTo(0, 0));
+          }
         }
         continue;
       }
