@@ -190,3 +190,49 @@ export function compareColors(a: Rgb, b: Rgb): ColorDiff {
     dHue: Math.round(ca[1] < 2 || cb[1] < 2 ? 0 : dh), dChroma: r1(cb[1] - ca[1]), dE2000: r1(deltaE2000(la, lb)),
   };
 }
+
+/** Where a difference stops being «the same» and becomes «strong». All tunable. */
+export interface CompareThresholds {
+  /** ΔE2000 borders: same | close | noticeable | clear | different. */
+  dE: [number, number, number, number];
+  /** |ΔL*|: below [0] the same lightness, from [1] a strong contrast. */
+  value: [number, number];
+  /** |Δwarmth| on the Temperature axis. */
+  warmth: [number, number];
+  /** |ΔC*|. */
+  chroma: [number, number];
+  /** Both colours at least this chroma and hues at least this far apart: «opposite». */
+  oppositeChroma: number;
+  oppositeHue: number;
+}
+
+export const DEFAULT_COMPARE: CompareThresholds = {
+  dE: [1, 2, 5, 10], value: [3, 15], warmth: [3, 12], chroma: [4, 15], oppositeChroma: 15, oppositeHue: 120,
+};
+
+export type Step = 0 | 1 | 2;
+/** Language-neutral verdict: the UI turns it into one sentence. dir = +1 when B is more (lighter, warmer, more saturated). */
+export interface CompareVerdict {
+  dE: 'same' | 'close' | 'noticeable' | 'clear' | 'different';
+  opposite: boolean;
+  value: { step: Step; dir: 1 | -1 };
+  warmth: { step: Step; dir: 1 | -1 };
+  chroma: { step: Step; dir: 1 | -1 };
+}
+
+export function compareVerdict(a: Rgb, b: Rgb, th: CompareThresholds = DEFAULT_COMPARE): CompareVerdict {
+  const d = compareColors(a, b), ca = lch(srgbToLab(...a))[1], cb = lch(srgbToLab(...b))[1];
+  const step = (v: number, [lo, hi]: [number, number]): Step => (Math.abs(v) < lo ? 0 : Math.abs(v) < hi ? 1 : 2);
+  const dir = (v: number): 1 | -1 => (v >= 0 ? 1 : -1);
+  const k = th.dE.findIndex((x) => d.dE2000 < x);
+  return {
+    dE: (['same', 'close', 'noticeable', 'clear', 'different'] as const)[k < 0 ? 4 : k],
+    opposite: Math.min(ca, cb) >= th.oppositeChroma && Math.abs(d.dHue) >= th.oppositeHue,
+    value: { step: step(d.dValue, th.value), dir: dir(d.dValue) },
+    warmth: { step: step(d.dWarmth, th.warmth), dir: dir(d.dWarmth) },
+    chroma: { step: step(d.dChroma, th.chroma), dir: dir(d.dChroma) },
+  };
+}
+
+/** Munsell-like value on a 0–10 scale from L* (Value ≈ L* ÷ 10). */
+export const valueOf10 = (L: number) => Math.round(Math.min(100, Math.max(0, L)) / 10);

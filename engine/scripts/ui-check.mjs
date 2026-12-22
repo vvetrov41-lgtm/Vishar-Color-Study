@@ -81,6 +81,34 @@ try {
     await snap('color-card');
     await scan('color card');
 
+    // Compare A/B: the card puts colours into A and B, the sheet gives a one-line verdict.
+    {
+      const card = page.locator('section.card').filter({ has: page.locator('h2', { hasText: /Цвет|Colour|Color/ }) });
+      await card.getByRole('button', { name: /^(В A|To A|Como A)$/ }).click();
+      await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.8);
+      await page.waitForTimeout(600);
+      await page.mouse.click(box.x + 2, box.y + 2);
+      await card.getByRole('button', { name: /^(В B|To B|Como B)$/ }).click();
+      const cmp = page.locator('section.card.compare');
+      await cmp.locator('.verdict').waitFor({ timeout: 5000 });
+      const verdict = (await cmp.locator('.verdict').innerText()).trim();
+      check(/\.$/.test(verdict) && verdict.length > 10, `${lang}: A/B verdict «${verdict}»`);
+      check(await cmp.locator('.cmptab tr').count() === 5, `${lang}: A/B table has ΔE, lightness, warmth, saturation, hue`);
+      const hexes = await cmp.locator('.cmpslot .lbl').allInnerTexts();
+      await cmp.getByRole('button', { name: /⇄/ }).click();
+      const swapped = await cmp.locator('.cmpslot .lbl').allInnerTexts();
+      check(swapped[0].slice(4) === hexes[1].slice(4) && swapped[1].slice(4) === hexes[0].slice(4), `${lang}: ⇄ swaps A and B`);
+      await cmp.locator('.cmpstage + .row .seg button').nth(2).click();
+      // The photo stays pinned on top: scroll the sheet to just under the pinned block.
+      await cmp.evaluate((n) => {
+        const pin = document.querySelector('nav.tabs')?.getBoundingClientRect().bottom ?? 0;
+        window.scrollTo(0, n.getBoundingClientRect().top + window.scrollY - pin - 8);
+      });
+      await page.waitForTimeout(200);
+      await snap('compare');
+      await scan('compare');
+    }
+
     // Full screen over the photo: the stage covers the window, zoom keeps a tap on the same pixel.
     {
       const at = { u: 0.5, v: 0.42 };
@@ -129,6 +157,13 @@ try {
         await page.locator('section.card.controls .primary').last().filter({ hasText: /палитр|palette|paleta/i }).click();
         await settle();
         await page.waitForFunction(() => window.__engineDev.report().stage2.palette, null, { timeout: 30000 });
+        // A palette swatch goes straight into the selected compare slot.
+        const cmp = page.locator('section.card.compare');
+        await cmp.locator('.cmpslot').first().click();
+        await cmp.locator('.swatches.small button').first().click();
+        const first = (await cmp.locator('.cmpslot .lbl').first().innerText()).slice(4);
+        const want = (await page.locator('section.card.controls .swatches button').first().getAttribute('aria-label')).split(': ')[1];
+        check(first === want, `${lang}: palette swatch fills compare slot A (${first} = ${want})`);
         // Art paints: oil, one brand, the split-primary preset, then a mixing recipe for a picked colour.
         const sel = page.locator('section.card.controls select');
         await sel.first().selectOption('oil');
