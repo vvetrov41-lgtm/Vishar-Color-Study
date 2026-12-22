@@ -74,6 +74,16 @@
   });
   const crop = $derived<CropRect>(e.crop ?? { x: 0, y: 0, w: 1, h: 1 });
 
+  // A saved crop with a fixed aspect reopens in its own orientation (5:4 stays 5:4), once the
+  // turned frame size is known.
+  let oriented = false;
+  $effect(() => {
+    if (oriented || !frame) return;
+    oriented = true;
+    const c = untrack(() => e.crop);
+    if (c) landscape = c.w * frame.width >= c.h * frame.height;
+  });
+
   function setAspect(a: AspectName) {
     e.aspect = a;
     const r = aspectRatio(a, fw, fh, 0);

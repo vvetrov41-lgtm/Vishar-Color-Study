@@ -281,7 +281,7 @@ class Engine {
     const edits = normalizeEdits(opts.edits);
     if (!isIdentity(edits)) {
       t0 = now();
-      const { bitmap, step, method } = await this.decodeEdited(blob, w, h, edits, ladder, budget, warnings);
+      const { bitmap, step, method } = await this.decodeEdited(blob, w, h, edits, ladder, budget, warnings, sizeFrom === 'probe');
       t.decode = now() - t0;
       t0 = now();
       r.setSource(bitmap);
@@ -360,21 +360,23 @@ class Engine {
    * the working long side (never above 1:1 and within the budget), then turned, mirrored,
    * cropped on a canvas with whole-pixel offsets (no resampling) and colour-corrected.
    */
-  private async decodeEdited(blob: Blob, w: number, h: number, e: PhotoEdits, ladder: number[], budget: number, warnings: string[]) {
+  private async decodeEdited(blob: Blob, w: number, h: number, e: PhotoEdits, ladder: number[], budget: number, warnings: string[], probe = false) {
     const [cw, ch] = editedSize(w, h, e), cropLong = Math.max(cw, ch);
     for (let step = 0; step < ladder.length; step++) {
       // Decoded size: the whole frame at the scale that gives the crop its long side.
-      let k = Math.min(1, ladder[step] / cropLong);
+      // From a probe, w×h is only the aspect (≈64 px): always decode to the working size, as the
+      // unedited path does, never the whole frame of unknown size.
+      let k = probe ? ladder[step] / cropLong : Math.min(1, ladder[step] / cropLong);
       const area = w * h * k * k * 4;
       if (area > budget) k *= Math.sqrt(budget / area);
       const dw = Math.max(1, Math.round(w * k)), dh = Math.max(1, Math.round(h * k));
       let full: ImageBitmap | null = null;
       try {
-        full = k >= 1
+        full = k >= 1 && !probe
           ? await createImageBitmap(blob, { imageOrientation: 'from-image', premultiplyAlpha: 'none' })
           : await createImageBitmap(blob, { resizeWidth: dw, resizeHeight: dh, resizeQuality: 'high', imageOrientation: 'from-image', premultiplyAlpha: 'none' });
         const bmp = this.editedBitmap(full, e);
-        return { bitmap: bmp, step, method: (k >= 1 ? 'full-decode+downscale' : 'decode-to-size') as OpenResult['method'] };
+        return { bitmap: bmp, step, method: (k >= 1 && !probe ? 'full-decode+downscale' : 'decode-to-size') as OpenResult['method'] };
       } catch (err) {
         warnings.push(`правки ${dw}×${dh}: ${(err as Error).message}`);
       } finally {
