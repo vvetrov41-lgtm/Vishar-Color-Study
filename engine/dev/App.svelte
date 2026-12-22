@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { EngineClient } from '../src/client';
   import { labToSrgb } from '../src/core/color';
-  import { colorInfo, compareColors, deltaE2000, hex, type ColorInfo } from '../src/core/colorinfo';
+  import { colorInfo, compareColors, compareVerdict, deltaE2000, hex, valueOf10, type ColorInfo, type CompareVerdict } from '../src/core/colorinfo';
   import { DEFAULT_PALETTE, type Swatch } from '../src/core/palette';
   import { DEFAULT_VIEW, type ViewState } from '../src/core/view';
   import { DEFAULT_TATTOO, SKIN_TONES, type TattooTool } from '../src/core/tattoo';
@@ -58,6 +58,14 @@
     const p = c.nameParts;
     return t('color.name', { base: t(`hue.${p.base}` as Key), tone: p.tone ? t(`hueTone.${p.tone}` as Key) : '', muted: p.muted ? t('hue.muted') : '' })
       .replace(/\s+/g, ' ').trim();
+  }
+
+  /** The A/B verdict as one sentence in the interface language. */
+  function verdictText(v: CompareVerdict): string {
+    const de = t(v.opposite ? 'cmp.de.opposite' : (`cmp.de.${v.dE}` as Key));
+    if (v.dE === 'same') return t('cmp.sentenceSame', { de });
+    const part = (k: string, p: CompareVerdict['value']) => t((p.step ? `cmp.${k}.${p.step}.${p.dir > 0 ? 'up' : 'down'}` : `cmp.${k}.0`) as Key);
+    return t('cmp.sentence', { de, parts: [part('v', v.value), part('w', v.warmth), part('c', v.chroma)].join(', ') });
   }
 
   // Engine and storage errors come in Russian from the core: known ones are shown translated.
@@ -453,7 +461,18 @@
   let loupeAt: { x: number; y: number } | null = $state(null);
   let lcanvas: HTMLCanvasElement | undefined = $state();
   let current: { info: ColorInfo; from: string } | null = $state(null);
+  // Compare A/B: two slots, the one that palette swatches fill, the background under the swatches.
   let compareA: ColorInfo | null = $state(null);
+  let compareB: ColorInfo | null = $state(null);
+  let cmpSlot: 'A' | 'B' = $state('A');
+  let cmpBg: 'grey' | 'white' | 'black' = $state('grey');
+  const CMP_BG = { grey: '#808080', white: '#ffffff', black: '#000000' } as const;
+  const CMP_BGS = ['grey', 'white', 'black'] as const;
+  /** Puts a colour into a slot; after A the next swatch goes to B if B is still empty. */
+  function toSlot(s: 'A' | 'B', info: ColorInfo) {
+    if (s === 'A') compareA = info; else compareB = info;
+    cmpSlot = s === 'A' && !compareB ? 'B' : s;
+  }
   let palette: PaletteResult | null = $state(null);
   let pparams = $state({ ...DEFAULT_PALETTE });
   let pkind: Kind = $state('dominant');
@@ -1685,7 +1704,8 @@
         <span class="muted">{t('card.complementary')} {hex(c.complementary)}</span>
       </div>
       <div class="row">
-        <button onclick={() => (compareA = c)}>{t('card.rememberA')}</button>
+        <button onclick={() => toSlot('A', c)}>{t('card.toA')}</button>
+        <button onclick={() => toSlot('B', c)}>{t('card.toB')}</button>
         <button class="primary" onclick={() => findOnPhoto(c)}>{t('card.find')}</button>
       </div>
       {#if inkPipette}
@@ -1720,11 +1740,59 @@
       {:else}
         <p class="muted">{t('card.choosePaints')}</p>
       {/if}
-      {#if compareA}
-        {@const d = compareColors(compareA.rgb, c.rgb)}
-        <div class="row">
-          <span class="dot" style="background: {compareA.codes.HEX}"></span> A → B <span class="dot" style="background: {c.codes.HEX}"></span>
-          <span class="muted">ΔE2000 {num(d.dE2000)} · Value {d.dValue > 0 ? '+' : ''}{num(d.dValue)} · {t('card.warmth')} {d.dWarmth > 0 ? '+' : ''}{num(d.dWarmth)} · {t('card.hue')} {d.dHue > 0 ? '+' : ''}{d.dHue}° · {t('card.chroma')} {d.dChroma > 0 ? '+' : ''}{num(d.dChroma)}</span>
+    </section>
+  {/if}
+
+  {#if compareA || compareB}
+    {@const slots = [['A', compareA], ['B', compareB]] as const}
+    <section class="card compare" aria-live="polite">
+      <div class="row head">
+        <h2>{t('cmp.title')}</h2>
+        <button class="alt" onclick={() => { compareA = compareB = null; cmpSlot = 'A'; }} aria-label={t('cmp.close')} title={t('cmp.close')}>×</button>
+      </div>
+      <div class="cmpstage" style="background: {CMP_BG[cmpBg]}">
+        {#each slots as [k, c]}
+          <button class="cmpslot" class:on={cmpSlot === k} onclick={() => (cmpSlot = k)} aria-pressed={cmpSlot === k} aria-label={t('cmp.slot', { s: k })}>
+            <span class="sw" style="background: {c ? c.codes.HEX : 'transparent'}"></span>
+            <span class="lbl">{k} · {c ? c.codes.HEX : t('cmp.empty')}</span>
+          </button>
+        {/each}
+      </div>
+      <div class="row">
+        <span class="muted">{t('cmp.bg')}</span>
+        <div class="seg">
+          {#each CMP_BGS as b}<button class:active={cmpBg === b} onclick={() => (cmpBg = b)}>{t(`cmp.bg.${b}` as Key)}</button>{/each}
+        </div>
+      </div>
+      {#if compareA && compareB}
+        {@const a = compareA}
+        {@const b = compareB}
+        {@const d = compareColors(a.rgb, b.rgb)}
+        {@const v = compareVerdict(a.rgb, b.rgb)}
+        {@const sg = (x: number) => (x > 0 ? '+' : '') + num(x)}
+        <p class="verdict"><b>{verdictText(v)}</b></p>
+        <table class="cmptab">
+          <tbody>
+            <tr><th>ΔE2000</th><td colspan="2">{num(d.dE2000)} · {t(v.opposite ? 'cmp.r.opposite' : (`cmp.r.${v.dE}` as Key))}</td></tr>
+            <tr><th>{t('cmp.value')}</th><td>{num(a.value)} → {num(b.value)} <span class="muted nowrap">({t('cmp.of10', { a: valueOf10(a.value), b: valueOf10(b.value) })})</span></td><td>{sg(d.dValue)}</td></tr>
+            <tr><th>{t('cmp.warmth')}</th><td>{num(a.temperature.warmth)} → {num(b.temperature.warmth)}</td><td>{sg(d.dWarmth)}</td></tr>
+            <tr><th>{t('cmp.chroma')}</th><td>{num(a.chroma)} → {num(b.chroma)}</td><td>{sg(d.dChroma)}</td></tr>
+            <tr><th>{t('cmp.hue')}</th><td>{a.hue}° → {b.hue}°</td><td>{d.dHue > 0 ? '+' : ''}{d.dHue}°</td></tr>
+          </tbody>
+        </table>
+      {:else}
+        <p class="muted">{t('cmp.needTwo')}</p>
+      {/if}
+      <div class="row">
+        <button onclick={() => { [compareA, compareB] = [compareB, compareA]; }}>{t('cmp.swap')}</button>
+      </div>
+      <p class="muted">{t('cmp.how')}</p>
+      {#if swatches.length}
+        <p class="muted">{t('cmp.fromPalette', { s: cmpSlot })}</p>
+        <div class="swatches small">
+          {#each swatches as s, i}
+            <button style="background: {s.hex}; color: {s.lab[0] > 55 ? '#000' : '#fff'}" onclick={() => toSlot(cmpSlot, colorInfo(s.rgb))} aria-label={`${cmpSlot} ← ${pkind} ${i + 1}: ${s.hex}`}>{i + 1}</button>
+          {/each}
         </div>
       {/if}
     </section>
@@ -2060,6 +2128,21 @@
   .tone { min-width: 40px; padding: 6px 8px; border: 2px solid transparent; border-radius: 8px; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
   .tone.active { border-color: var(--fg); }
   .tone input[type='color'] { width: 22px; height: 22px; padding: 0; border: none; background: none; }
+  .compare .row { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+  .compare .head { justify-content: space-between; flex-wrap: nowrap; align-items: center; }
+  .compare .head h2 { margin: 0; }
+  .cmpstage { display: flex; gap: 12px; padding: 16px; border-radius: 12px; border: 1px solid var(--line); margin: 6px 0 10px; }
+  .cmpslot { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 6px; background: transparent; border: 2px solid transparent; }
+  .cmpslot.on { border-color: var(--accent, #2f6fed); }
+  .cmpslot .sw { display: block; height: 72px; border-radius: 10px; border: 1px dashed rgba(127, 127, 127, 0.7); }
+  .cmpslot .lbl { font-size: 13px; background: var(--card); color: var(--fg); border-radius: 6px; padding: 2px 6px; align-self: flex-start; }
+  .verdict { margin: 4px 0 8px; }
+  .nowrap { white-space: nowrap; }
+  .cmptab { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 8px; }
+  .cmptab th { text-align: left; font-weight: 500; padding: 4px 6px 4px 0; }
+  .cmptab td { padding: 4px 0; }
+  .cmptab td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .swatches.small button { width: 40px; height: 40px; justify-content: center; align-items: center; }
   .dot { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); display: inline-block; flex: none; }
   .codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; margin: 8px 0; }
   .codes button { text-align: left; font-size: 12px; font-family: ui-monospace, Menlo, monospace; }
