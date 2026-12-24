@@ -345,6 +345,48 @@ try {
     check(!errors.length, `B1 ${scheme}: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
   }
+  // Tap and hold on the photo must not select text (iPhone report). Chromium touch only: WebKit
+  // draws the selection handles, so the real check is on the phone.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 440, height: 956 }, locale: 'ru-RU', hasTouch: true, serviceWorkers: 'block' });
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const cdp = await ctx.newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const hold = async (x, y) => { await touch('touchStart', x, y); await page.waitForTimeout(800); await touch('touchEnd'); await page.waitForTimeout(300); };
+    await page.goto(`http://localhost:${PORT}/?draft=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    await page.evaluate(() => window.__engineDev.open('fixtures/portrait_1k.png'));
+    await page.waitForTimeout(800);
+    const style = (sel) => page.evaluate((q) => getComputedStyle(document.querySelector(q)).userSelect, sel);
+    const locked = [];
+    for (const sel of ['.stage', '.stage canvas', '.top', '.grab', '.modes']) if ((await style(sel)) !== 'none') locked.push(sel);
+    check(!locked.length, `touch: the photo and its controls are not selectable ${locked.join(' ')}`);
+    // touchstart is cancelled on the photo only, never on a button.
+    await page.evaluate(() => { window.__starts = []; window.addEventListener('touchstart', (e) => window.__starts.push(e.defaultPrevented), { passive: true }); });
+    const c = await page.locator('.stage canvas').first().boundingBox();
+    await hold(c.x + c.width / 2, c.y + c.height * 0.45);
+    const picked = await page.evaluate(() => !!window.__engineDev.report().viewer.picked);
+    const sel = await page.evaluate(() => String(window.getSelection()));
+    check(picked && sel === '', `touch: tap and hold picks a colour and selects nothing`);
+    await page.locator('[data-mode=study]').tap();
+    await page.waitForTimeout(800);
+    const tags = page.locator('.hud button[aria-pressed]').last();
+    const was = await tags.getAttribute('aria-pressed');
+    await tags.tap();
+    check((await tags.getAttribute('aria-pressed')) !== was, 'touch: buttons over the photo still work');
+    const h = await page.locator('.hud button').first().boundingBox();
+    await hold(h.x + h.width / 2, h.y + h.height / 2);
+    await hold(c.x + c.width / 2, c.y + c.height / 3);
+    const starts = await page.evaluate(() => window.__starts);
+    check(starts.at(-1) === true && starts.includes(false), 'touch: the photo cancels the long press, buttons do not');
+    check((await page.evaluate(() => String(window.getSelection()))) === '', 'touch: still no selection after holding the buttons and the photo');
+    await page.locator('[data-mode=print]').tap();
+    await page.locator('.print-panel input[type=number]').first().waitFor({ timeout: 30000 });
+    check((await style('.print-panel input[type=number]')) !== 'none' && (await style('.print-panel')) !== 'none', 'touch: fields and panel text stay selectable');
+    check(!errors.length, `touch: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   server.kill();

@@ -201,6 +201,15 @@
       beforePick = null;
     }
   }
+  /**
+   * iOS reads a tap-and-hold on the photo as «select text» and marks the controls around it.
+   * Cancelling the touch stops that; pointer events still arrive. Buttons keep their click.
+   */
+  function noCallout(node: HTMLElement) {
+    const stop = (e: TouchEvent) => { if (!(e.target as Element).closest('button, input, [role=button]')) e.preventDefault(); };
+    node.addEventListener('touchstart', stop, { passive: false });
+    return { destroy: () => node.removeEventListener('touchstart', stop) };
+  }
   function stageDown(e: PointerEvent) {
     // Buttons and tags over the photo keep their own pointer.
     if (!opened || (e.target as Element).closest('input, .hud, .fsbar, .fsbtn, .wipe')) return;
@@ -1534,7 +1543,7 @@
   </header>
 
   <div class="stagebox">
-  <div class="stage" class:full class:off={printing} bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH}
+  <div class="stage" class:full class:off={printing} bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} use:noCallout
     onpointerdowncapture={stageDown} onpointermovecapture={stageMove} onpointerupcapture={stageUp} onpointercancelcapture={stageUp} onwheel={stageWheel}>
     <div class="zoom" style:transform={zoom.s === 1 ? undefined : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`}>
     <canvas bind:this={canvas} onpointerdown={tap} onpointermove={move} onpointerup={release} onpointercancel={release}
@@ -2878,6 +2887,10 @@
   .app.printing > :global(.print-stage) { grid-area: stage; z-index: 1; background: var(--stage); min-height: 0; }
   .app.printing > :global(.print-panel) { grid-area: panel; max-height: 46dvh; background: var(--card); border-top: 1px solid var(--line); }
   .app.printing.p-full > :global(.print-panel) { max-height: 58dvh; }
+
+  /* The photo and the chrome around it are not text. The panel, fields and messages stay selectable. */
+  .top, .stage, .strip, .grab, .modes, .app.printing > :global(.print-stage) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .top a { -webkit-touch-callout: default; }
 
   /* Wide and landscape: sections on the left, settings on the right. */
   @media (orientation: landscape) and (min-width: 700px) {

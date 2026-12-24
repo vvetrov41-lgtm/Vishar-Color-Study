@@ -243,6 +243,7 @@
   .editor {
     position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
     background: #0e0e10; color: #f2f2f2;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
