@@ -44,6 +44,7 @@ export class EngineClient {
   }
 
   open(blob: Blob, opts?: OpenOptions): Promise<OpenResult> {
+    this.thumbRun++;
     return this.api.open(blob, opts);
   }
 
@@ -122,6 +123,37 @@ export class EngineClient {
   /** Resolves once the frame in flight and any queued state have rendered. */
   private settled(): Promise<void> {
     return this.inflight ? new Promise((ok) => this.idleWaiters.push(ok)) : Promise.resolve();
+  }
+
+  private thumbRun = 0;
+
+  /**
+   * Small previews of the photo in each view with the settings of `state`, in the order asked.
+   * Views without a cheap preview (tattoo, Highlight with no target) are left out. One Worker
+   * call per view, each only while no frame is pending, so setView waits for one thumbnail at
+   * most. A newer call or a new photo cancels this one, which then resolves to [].
+   * The caller owns the bitmaps and closes them.
+   */
+  async thumbnails(state: ViewState, views: Array<ViewState['view']>, maxSide = 160): Promise<Array<{ view: ViewState['view']; bitmap: ImageBitmap }>> {
+    const run = ++this.thumbRun;
+    // Plain views first; the computed ones are the slow ones.
+    const slow = (v: ViewState['view']) => Number(v === 'simplify' || v === 'drawing');
+    const made = new Map<ViewState['view'], ImageBitmap>();
+    for (const view of [...new Set(views)].sort((a, b) => slow(a) - slow(b))) {
+      while (this.inflight) await this.settled();
+      if (run !== this.thumbRun) break;
+      const bitmap = await this.api.thumbnail({ ...state, view }, maxSide);
+      if (bitmap) made.set(view, bitmap);
+    }
+    if (run !== this.thumbRun) {
+      made.forEach((b) => b.close());
+      return [];
+    }
+    return views.flatMap((view) => {
+      const bitmap = made.get(view);
+      made.delete(view);
+      return bitmap ? [{ view, bitmap }] : [];
+    });
   }
 
   private wipeX: number | null = null;

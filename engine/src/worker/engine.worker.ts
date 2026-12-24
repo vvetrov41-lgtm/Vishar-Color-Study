@@ -20,6 +20,7 @@ import { fitLongSide, HEADER_BYTES, parseImageInfo } from '../core/imageinfo';
 import { DEFAULT_VIEW, planView, renderReference, type Smoothing, type TattooStats, type ViewPlan, type ViewState } from '../core/view';
 import { levelOf, valuesThresholds } from '../core/values';
 import { buildLevelMap } from './levelmap';
+import { hasThumb, renderThumb, shrinkRgba, type Thumb } from './thumbs';
 import { Renderer, smoothSigma, type ScreenRect } from '../gpu/renderer';
 import { PngWriter } from '../core/png';
 import { gridGeometry, paintGrid, type GridParams } from '../core/grid';
@@ -51,6 +52,8 @@ class Engine {
   // Keyed by smoothing level: the pipette and palette use 0, Highlight the active level.
   private px = new Map<Smoothing, Uint8Array>();
   private grid = new Map<Smoothing, Grid>();
+  // Small copies behind the view-strip thumbnails, keyed by smoothing level and size.
+  private thumbs = new Map<string, Thumb>();
   private dHist: { key: string; h: Float64Array } | null = null;
   // Simplify / Drawing: the last result per kind, the per-smoothing drawing caches, and the key
   // of what is in the GPU result texture now.
@@ -78,6 +81,7 @@ class Engine {
     this.plan = null;
     this.px.clear();
     this.grid.clear();
+    this.thumbs.clear();
     this.dHist = null;
     this.simplified = this.drawn = null;
     this.drawCache.clear();
@@ -228,6 +232,28 @@ class Engine {
     let px = this.px.get(level);
     if (!px) this.px.set(level, (px = this.renderer.readSource(level)));
     return px;
+  }
+
+  private thumbSource(level: Smoothing, maxSide: number): Thumb {
+    const r = this.renderer, key = `${level}:${maxSide}`;
+    let t = this.thumbs.get(key);
+    // The full read-back is not kept: only the small copy.
+    if (!t) this.thumbs.set(key, (t = shrinkRgba(this.px.get(level) ?? r.readSource(level), r.w, r.h, maxSide)));
+    return t;
+  }
+
+  /**
+   * One view-strip thumbnail of the current photo, null when the view has no cheap preview.
+   * Off screen: the view state, plan, analysis and result caches and the wipe stay as they are.
+   */
+  thumbnail(state: ViewState, maxSide = 160): ImageBitmap | null {
+    if (!this.renderer.w || !hasThumb(state)) return null;
+    const src = this.thumbSource(state.smoothing, maxSide), src0 = state.view === 'simplify' ? this.thumbSource(0, maxSide) : src;
+    const rgba = renderThumb(state, src, src0, this.analysis.get(state.smoothing)?.hist)!;
+    const c = new OffscreenCanvas(src.w, src.h);
+    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba), src.w, src.h), 0, 0);
+    const bitmap = c.transferToImageBitmap();
+    return Comlink.transfer(bitmap, [bitmap]);
   }
 
   private sample(level: Smoothing = 0): Grid {
