@@ -110,6 +110,13 @@ async function dropBlob(key: string) {
   await tx('blobs', 'readwrite', (s) => { s.delete(key); });
 }
 
+/** A copy held in memory that keeps its storage key, safe to use after the file is deleted. */
+export async function inMemory(b: Blob): Promise<Blob> {
+  const copy = new Blob([await b.arrayBuffer()], { type: b.type }), key = keyOf.get(b);
+  if (key) keyOf.set(copy, key);
+  return copy;
+}
+
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export async function listProjects(): Promise<ProjectMeta[]> {
@@ -158,13 +165,14 @@ export async function saveProject(p: { id?: string; name: string; chain: Array<{
     steps.push(isIdentity(edits) ? { label, key } : { label, key, edits });
     bytes += blob.size;
   }
-  for (const s of old?.steps ?? []) if (!steps.some((n) => n.key === s.key)) await dropBlob(s.key);
   const last = p.chain[p.chain.length - 1]?.blob;
   const top = steps[steps.length - 1], oldTop = old?.steps[old.steps.length - 1];
   const same = !!old && oldTop?.key === top?.key && JSON.stringify(oldTop?.edits ?? null) === JSON.stringify(top?.edits ?? null);
   const thumb = same ? old!.thumb : last && (await thumbOf(last, top?.edits));
   const meta: ProjectMeta = { id, name: p.name, created: old?.created ?? now, updated: now, steps, view: p.view, thumb, bytes, extra: p.extra };
   await tx('projects', 'readwrite', (s) => { s.put(meta); });
+  // Old images go only once the new list is stored.
+  for (const s of old?.steps ?? []) if (!steps.some((n) => n.key === s.key)) await dropBlob(s.key);
   return meta;
 }
 

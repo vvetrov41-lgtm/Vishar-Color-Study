@@ -20,14 +20,15 @@
   import TonePanel from './TonePanel.svelte';
   import TagsLayer from './TagsLayer.svelte';
   import { changeLevels, changeScale, loadScene, exportTaggedPng, type TagPin } from './tone';
-  import { normalizeView } from '../src/core/normalize';
+  import { DEFAULT_PRINT, normalizeView } from '../src/core/normalize';
+  import { basisOf, followEdits } from './print';
   import { History } from './history';
   import { editSummary, isIdentity, NO_EDITS, type PhotoEdits } from '../src/core/edit';
   // The author's profile, a small link under the title. Empty url hides it.
   const INSTAGRAM = { url: 'https://www.instagram.com/vladimir_vishar/', handle: '@vladimir_vishar' };
   import { i18n, LANGS, num, plural, setLang, t, type Key } from './i18n.svelte';
   import { DEFAULT_GRID, gridGeometry, type GridParams } from '../src/core/grid';
-  import { askPersist, DRAFT, deleteProject, getProject, exportProjectFile, getBlob, importProjectFile, listProjects, renameProject, saveProject, saveView, storageInfo, type ProjectMeta, type StorageInfo } from './projects';
+  import { askPersist, DRAFT, deleteProject, getProject, inMemory, exportProjectFile, getBlob, importProjectFile, listProjects, renameProject, saveProject, saveView, storageInfo, type ProjectMeta, type StorageInfo } from './projects';
   import type { FullExport, OpenResult, PaletteResult, ParityReport, PickResult, SvgExport, ViewResult } from '../src/types';
 
   const VERSION = __ENGINE_VERSION__;
@@ -168,7 +169,19 @@
     document.body.classList.toggle('noscroll', on);
   }
   // A new stage size (panel height, rotation) keeps the picture within bounds.
-  $effect(() => { void [stageW, stageH]; zoom = untrack(() => clampZoom(zoom)); });
+  // The point in the middle stays in the middle.
+  let stageWas: [number, number] = [0, 0];
+  $effect(() => {
+    const w = stageW, h = stageH;
+    untrack(() => {
+      const [pw, ph] = stageWas, z = zoom;
+      if (!w || !h) return;
+      stageWas = [w, h];
+      if (z.s === 1 || !pw) { zoom = clampZoom(z); return; }
+      const cx = (pw / 2 - z.x) / z.s / pw, cy = (ph / 2 - z.y) / z.s / ph;
+      zoom = clampZoom({ s: z.s, x: w / 2 - cx * w * z.s, y: h / 2 - cy * h * z.s });
+    });
+  });
   function stagePoint(e: PointerEvent | WheelEvent) {
     const r = box.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -190,7 +203,7 @@
   }
   function stageDown(e: PointerEvent) {
     // Buttons and tags over the photo keep their own pointer.
-    if (!opened || (e.target as Element).closest('button, input, .hud, [data-tag]')) return;
+    if (!opened || (e.target as Element).closest('input, .hud, .fsbar, .fsbtn, .wipe')) return;
     touches.set(e.pointerId, stagePoint(e));
     if (touches.size === 1) beforePick = { picked, current, target: vs.highlight.target, level: vs.values.highlight, skin: vs.tattoo.skin };
     if (touches.size === 2) gestureStart();
@@ -217,6 +230,7 @@
     zoomAt(Math.exp(-e.deltaY * 0.002), p.x, p.y);
   }
   function fullKey(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (shelf && e.key === 'Escape' && !ask) { shelf = false; return; }
     if (!opened || help || ask || editing || (e.target as Element)?.closest?.('input, select, textarea, dialog')) return;
     if (e.key === 'Escape' && full) setFull(false);
@@ -287,7 +301,8 @@
   }
   const wipeLeft = $derived.by(() => {
     if (wipe === null || !last) return 0;
-    return (last.rect.x + wipe * last.rect.w) * stageW * zoom.s + zoom.x;
+    // The handle stays reachable when its line is off screen.
+    return Math.min(stageW - 22, Math.max(22, (last.rect.x + wipe * last.rect.w) * stageW * zoom.s + zoom.x));
   });
   function wipeDrag(e: PointerEvent) {
     if (!last || !(e.buttons || e.type === 'pointerdown')) return;
@@ -311,6 +326,8 @@
 
   // Tone tags (T4-T7): hand-placed tags belong to the current working copy.
   let pins = $state<TagPin[]>([]);
+  // The name of the picture itself; the step labels name the results taken into work.
+  let photoName = $state('');
   let tagsOn = $state(true);
   let photoGen = $state(0);
 
@@ -339,9 +356,15 @@
     const ed = isIdentity(next) ? undefined : next;
     if (JSON.stringify(ed ?? null) === JSON.stringify(top.edits ?? null)) return;
     const hadPalette = !!palette;
+    const was = $state.snapshot(top.edits ?? NO_EDITS) as PhotoEdits, width = vs.tattoo.widthCm * 10;
     await openBlob(top.blob, top.label, true, ed, t('busy.edit'));
     if (error) return;
     chain = [...chain.slice(0, -1), { ...top, edits: ed }];
+    if (opened) {
+      const { width: w, height: h } = opened.info, print = $state.snapshot(vs.print) ?? DEFAULT_PRINT;
+      const next = followEdits({ ...print, basis: basisOf(was, w, h, width) }, ed ?? NO_EDITS, w, h, width);
+      if (next) { vs.print = next.settings; vs.tattoo.widthCm = Math.round(next.widthMm) / 10; }
+    }
     // Everything tied to pixels of the old working copy is recomputed or dropped.
     palette = null; markerCheck = null; current = null; picked = null; loupeAt = null;
     vs.values.highlight = -1;
@@ -420,8 +443,15 @@
   let projectMsg = $state('');
   let loadingProject = false;
 
-  const thumbs = new WeakMap<Blob, string>();
-  const thumbUrl = (b: Blob) => { let u = thumbs.get(b); if (!u) thumbs.set(b, (u = URL.createObjectURL(b))); return u; };
+  const thumbs = new Map<string, { at: number; url: string }>();
+  function thumbUrl(p: ProjectMeta) {
+    const old = thumbs.get(p.id);
+    if (old?.at === p.updated) return old.url;
+    if (old) URL.revokeObjectURL(old.url);
+    const url = URL.createObjectURL(p.thumb!);
+    thumbs.set(p.id, { at: p.updated, url });
+    return url;
+  }
   const stepsWord = (n: number) => plural(n, 'steps');
 
   async function refreshProjects() {
@@ -443,27 +473,30 @@
 
   async function saveChain() {
     if (!project || !chain.length) return;
-    const m = await saveProject({ id: project.id, name: project.name, chain: plainChain(), view: $state.snapshot(vs), extra: extraState() });
-    project = { id: m.id, name: m.name };
+    const id = project.id, name = project.name, steps = plainChain(), view = $state.snapshot(vs), extra = extraState();
+    await queued(async () => { await saveProject({ id, name, chain: steps, view, extra }); });
     await refreshProjects();
   }
 
   async function newProject() {
     if (!opened || !chain.length) return;
     busy = t('busy.saveProject');
+    saving = true;
+    clearTimeout(viewTimer);
     try {
       // Asked once, on the first save: without it Safari may clear the data after 7 days unused.
       if (storage && !storage.persisted) await askPersist();
-      const name = opened.label.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '') || t('proj.defaultName');
+      const name = photoName.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '') || t('proj.defaultName');
       const m = await saveProject({ name, chain: plainChain(), view: $state.snapshot(vs), extra: extraState() });
-      await draftQueue;
-      await deleteProject(DRAFT);
+      lsSet(LAST_KEY, m.id);
+      await forgetDraft();
       project = { id: m.id, name: m.name };
       projectMsg = t('proj.saved', { name: m.name });
       await refreshProjects();
     } catch (e) {
       projectMsg = t('proj.saveFailed', { e: errText(e) });
     } finally {
+      saving = false;
       busy = '';
     }
   }
@@ -474,14 +507,19 @@
       const steps = await Promise.all(p.steps.map(async (s) => ({ label: s.label, blob: await getBlob(s.key), edits: s.edits })));
       if (!steps.length) throw new Error('в проекте нет фото');
       loadingProject = true;
-      // The draft's files are rewritten as work goes on: keep its images in memory.
-      if (p.id === DRAFT) for (const s of steps) s.blob = new Blob([await s.blob.arrayBuffer()], { type: s.blob.type });
+      // Undo and autosave may delete stored files: the chain keeps its images in memory.
+      for (const s of steps) s.blob = await inMemory(s.blob);
       const top = steps[steps.length - 1];
       await openBlob(top.blob, top.label, false, top.edits);
-      Object.assign(vs, normalizeView(p.view));
+      const view = normalizeView(p.view);
+      Object.assign(vs, view);
+      vs.print = view.print;
       section = (TABS.some(([k]) => k === vs.view) ? vs.view : 'original') as Section;
       chain = steps;
       project = p.id === DRAFT ? null : { id: p.id, name: p.name };
+      if (project) { photoName = p.name; await forgetDraft(); }
+      else photoName = p.name || photoName;
+      lsSet(LAST_KEY, project?.id ?? null);
       await apply();
       await restoreExtra(p.extra);
       history.clear();
@@ -509,7 +547,8 @@
         busy = '';
       }
     }
-    await deleteProject(p.id);
+    if (lsGet(LAST_KEY) === p.id) lsSet(LAST_KEY, null);
+    await queued(() => deleteProject(p.id));
     await refreshProjects();
   }
 
@@ -539,10 +578,12 @@
 
   // Palette settings and the A/B colours travel with a project and the draft.
   function extraState() {
-    return { palette: palette ? $state.snapshot(pparams) : null, a: compareA?.codes.HEX ?? null, b: compareB?.codes.HEX ?? null };
+    return { palette: palette ? $state.snapshot(pparams) : null, a: compareA?.codes.HEX ?? null, b: compareB?.codes.HEX ?? null, pins: $state.snapshot(pins) };
   }
   async function restoreExtra(raw: unknown) {
-    const x = (raw ?? {}) as { palette?: Record<string, unknown> | null; a?: unknown; b?: unknown };
+    const x = (raw ?? {}) as { palette?: Record<string, unknown> | null; a?: unknown; b?: unknown; pins?: unknown };
+    const unit = (v: unknown) => typeof v === 'number' && v >= 0 && v < 1;
+    pins = (Array.isArray(x.pins) ? (x.pins as TagPin[]) : []).filter((p) => p && unit(p.u) && unit(p.v) && unit(p.fu) && unit(p.fv)).slice(0, 100).map(({ u, v, fu, fv }) => ({ u, v, fu, fv }));
     const info = (h: unknown) => (typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h)
       ? colorInfo([1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)) as [number, number, number]) : null);
     compareA = info(x.a);
@@ -560,32 +601,39 @@
 
   // Autosave (B6), a moment after the last change: into the open project, else into the draft.
   let viewTimer: ReturnType<typeof setTimeout> | undefined;
-  let draftQueue: Promise<unknown> = Promise.resolve();
+  const LAST_KEY = 'vishar.lastProject';
+  let writes: Promise<void> = Promise.resolve();
+  let saving = false;
   let draftFailed = $state(false);
+  /** One write to the device at a time, in order; a failure shows «not saved». */
+  function queued(fn: () => Promise<unknown>): Promise<void> {
+    return (writes = writes.then(fn).then(() => { draftFailed = false; }, () => { draftFailed = true; }));
+  }
+  const forgetDraft = () => queued(() => deleteProject(DRAFT));
   function saveNow() {
     clearTimeout(viewTimer);
-    if (!chain.length || loadingProject) return;
+    if (!chain.length || loadingProject || saving) return;
     const view = $state.snapshot(vs), extra = extraState(), id = project?.id;
-    if (id) { void saveView(id, view, extra); return; }
-    const steps = plainChain(), name = opened?.label ?? '';
-    draftQueue = draftQueue
-      .then(() => saveProject({ id: DRAFT, name, chain: steps, view, extra }))
-      .then(() => { draftFailed = false; }, () => { draftFailed = true; });
+    if (id) { void queued(() => saveView(id, view, extra)); return; }
+    const steps = plainChain(), name = photoName;
+    void queued(() => saveProject({ id: DRAFT, name, chain: steps, view, extra }));
   }
   $effect(() => {
     $state.snapshot(vs);
-    void [project?.id, chain, palette, compareA, compareB];
+    void [project?.id, chain, palette, compareA, compareB, pins];
     clearTimeout(viewTimer);
     viewTimer = setTimeout(() => untrack(saveNow), 600);
   });
   async function restoreDraft() {
     if (params.get('draft') === '0') return;
     const d = await getProject(DRAFT).catch(() => undefined);
-    if (d && !opened && !busy) await openProject(d);
+    const last = lsGet(LAST_KEY);
+    const p = d ?? (last ? await getProject(last).catch(() => undefined) : undefined);
+    if (p && !opened && !busy) await openProject(p);
   }
 
   // Undo and redo (B6): view settings and the work chain.
-  type Snap = { view: string; chain: typeof chain; section: Section };
+  type Snap = { view: string; chain: typeof chain; section: Section; pins: TagPin[] };
   const history = new History<Snap>();
   let histFlags = $state({ undo: false, redo: false });
   let travelling = false;
@@ -596,12 +644,15 @@
     clearTimeout(histTimer);
     if (!chain.length || travelling || loadingProject || busy) return;
     const view = JSON.stringify(vs);
-    history.push(`${view}|${section}|${chainKey(chain)}`, { view, chain: [...chain], section });
+    const tags = $state.snapshot(pins) as TagPin[];
+    // The print basis is bookkeeping the print screen adds on its own: not a change to undo.
+    const key = JSON.stringify({ ...vs, print: { ...DEFAULT_PRINT, ...vs.print, basis: undefined } });
+    history.push(`${key}|${section}|${chainKey(chain)}|${JSON.stringify(tags)}`, { view, chain: [...chain], section, pins: tags });
     flags();
   }
   $effect(() => {
     JSON.stringify(vs);
-    void [chain, section, busy];
+    void [chain, section, busy, pins];
     clearTimeout(histTimer);
     histTimer = setTimeout(() => untrack(record), 400);
   });
@@ -622,6 +673,9 @@
         void saveChain();
       }
       Object.assign(vs, view);
+      vs.print = view.print;
+      for (const k of ['manual', 'tags', 'mapColors'] as const) if (!(k in view.values)) delete vs.values[k];
+      pins = to.pins;
       section = to.section;
       await tick();
       await apply();
@@ -893,19 +947,24 @@
     error = '';
     busy = busyText ?? t('busy.opening', { name: label });
     lastBlob = { blob, label, edits };
-    if (!keep) editMsg = '';
-    if (!keep) vs.tattoo.tool = 'design';
-    if (!keep && !loadingProject) {
-      project = null;
-      // A new photo starts on «Оригинал» in both the tab and the engine; a saved project brings its own view.
-      section = 'original';
-      vs.view = 'original';
-      current = null; loupeAt = null; hint = null;
-    }
     stall.max = 0;
     const t0 = performance.now();
     try {
       const r = await engine.open(blob, { edits: edits ? $state.snapshot(edits) as PhotoEdits : null });
+      if (!keep) { editMsg = ''; vs.tattoo.tool = 'design'; }
+      if (!keep && !loadingProject) {
+        project = null;
+        lsSet(LAST_KEY, null);
+        photoName = label;
+        // A new photo starts on «Оригинал»; settings tied to the previous picture go back to defaults.
+        section = 'original';
+        vs.view = 'original';
+        vs.values.highlight = -1;
+        delete vs.values.manual; delete vs.values.tags; delete vs.values.mapColors;
+        vs.tattoo.widthCm = DEFAULT_VIEW.tattoo.widthCm;
+        vs.print = undefined;
+        current = null; loupeAt = null; hint = null;
+      }
       const v = await engine.setView($state.snapshot(vs));
       // Let the timer catch up so a stall during decode is counted.
       await new Promise((res) => setTimeout(res, 50));
@@ -977,6 +1036,7 @@
     const a = await question({ text: t('ask.replace'), ok: t('ask.saveOpen'), alt: t('ask.discard') });
     if (a === 'cancel') return false;
     if (a === 'ok') { await newProject(); return !!project; }
+    await forgetDraft();
     return true;
   }
 
@@ -1564,7 +1624,7 @@
       {#if opened}
         <button class="grab" aria-label={t('panel.size')} aria-expanded={panel !== 'min'} onpointerdown={grabDown} onpointerup={grabUp} onpointercancel={() => (grabY = null)} onkeydown={grabKey}>
           <b>{t(tabKey(section))}</b>
-          <span>{section === 'values' ? `${vs.values.levels} · ${vs.values.scale === 'lstar' ? 'L*' : 'luma'}` : section === 'original' ? opened.label : ''}{draftFailed ? ` · ${t('draft.failed')}` : ''}</span>
+          <span>{section === 'values' ? `${vs.values.levels} · ${vs.values.scale === 'lstar' ? 'L*' : 'luma'}` : section === 'original' ? photoName : ''}{draftFailed ? ` · ${t('draft.failed')}` : ''}</span>
           <i aria-hidden="true">{panel === 'full' ? '▾' : '▴'}</i>
         </button>
       {/if}
@@ -1592,7 +1652,7 @@
     </section>
         {:else}
     <div class="openbar" class:hide={mode !== 'photo'}>
-      <span class="muted name">{project ? project.name : opened.label}</span>
+      <span class="muted name">{project ? project.name : photoName}</span>
       <label class="btn small" for="photo-input">{t('start.newPhoto')}</label>
       <label class="btn small" for="camera-input" aria-label={t('start.camera')}>📷</label>
     </div>
@@ -2479,7 +2539,7 @@
     {#if projectMsg}<p class="muted">{projectMsg}</p>{/if}
     {#each projects as p (p.id)}
       <div class="project" class:on={project?.id === p.id}>
-        {#if p.thumb}<img src={thumbUrl(p.thumb)} alt="" />{:else}<span class="nothumb"></span>{/if}
+        {#if p.thumb}<img src={thumbUrl(p)} alt="" />{:else}<span class="nothumb"></span>{/if}
         <button class="inkrow" onclick={async () => { if (await mayReplace()) await openProject(p); }} disabled={!!busy}><span>{p.name} <span class="muted">· {p.steps.length} {stepsWord(p.steps.length)} · {num(p.bytes / 1048576)} {t('unit.mb')} · {new Date(p.updated).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></span></button>
         <button class="alt" onclick={() => shareProject(p)} aria-label={t('proj.file')} title={t('proj.file')}>⤓</button>
         <button class="alt" onclick={() => removeProject(p)} aria-label={t('proj.delete')} title={t('proj.delete')}>✕</button>

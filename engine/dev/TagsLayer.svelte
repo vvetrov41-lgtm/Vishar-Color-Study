@@ -66,6 +66,10 @@
     if (p?.pin != null) pins = pins.filter((_, n) => n !== p.pin);
   }
 
+  /** A second finger means a pinch: the tag goes back and the camera takes over. */
+  function second(e: PointerEvent) {
+    if (drag && e.pointerId !== drag.id) { drag = null; offset = { x: 0, y: 0 }; }
+  }
   function down(e: PointerEvent, i: number, x: number, y: number) {
     if (e.button > 0 || drag) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -113,7 +117,7 @@
   }
 </script>
 
-<svelte:window onpointerdowncapture={other} />
+<svelte:window onpointerdowncapture={(e) => { second(e); other(e); }} />
 
 {#if layout && scene}
   <div class="tags-layer" role="group" aria-label={toneText(i18n.lang, 'layer')}>

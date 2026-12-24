@@ -150,7 +150,7 @@
         <div class="hist" role="group" aria-label={tt('bounds')} onpointerdown={down} onpointermove={motion} onpointerup={up} onpointercancel={up}>
           <svg viewBox="0 0 256 100" preserveAspectRatio="none" aria-hidden="true">
             {#each scene.colors as color, l}
-              <rect x={l ? thr[l - 1] : 0} y="0" width={Math.max(0, (l < thr.length ? thr[l] : 256) - (l ? thr[l - 1] : 0))} height="100" fill={color} opacity="0.45" />
+              <rect x={(l && thr[l - 1]) || 0} y="0" width={Math.max(0, (thr[l] ?? 256) - ((l && thr[l - 1]) || 0))} height="100" fill={color} opacity="0.45" />
             {/each}
             <path d={bars} />
           </svg>
