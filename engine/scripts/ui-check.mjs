@@ -52,20 +52,18 @@ try {
     const htmlLang = await page.evaluate(() => document.documentElement.lang);
     check(htmlLang === lang, `${lang}: device locale ${locale} → interface ${htmlLang}`);
 
-    // First run: the intro, four steps.
-    await page.locator('.intro').waitFor();
-    await snap('intro');
-    await scan('intro');
-    for (let k = 0; k < 3; k++) await page.locator('.intro .primary').click();
-    // Step 4: how to put the app on the home screen (shown in a browser, not when installed).
-    await page.locator('.intro .install').first().waitFor();
-    check((await page.locator('.intro .step').innerText()).includes('4 / 4'), `${lang}: intro has a 4th step with the install instructions`);
-    await snap('intro-install');
-    await scan('intro install');
-    await page.locator('.intro .primary').click();
-    check(await page.locator('.intro').count() === 0, `${lang}: intro goes through 4 steps and closes`);
+    // No forced introduction: the help is optional and opens from «?» (H1).
+    check(await page.locator('dialog[open]').count() === 0, `${lang}: nothing covers the start screen`);
     await snap('start');
     await scan('start');
+    await page.locator('.top button').last().click();
+    await page.locator('dialog[open] details').first().waitFor();
+    check(await page.locator('dialog[open] details').count() === 5, `${lang}: help has five sections`);
+    await snap('help');
+    await scan('help');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    check(await page.locator('dialog[open]').count() === 0, `${lang}: Escape closes the help`);
 
     await page.getByRole('button', { name: SAMPLE[lang], exact: true }).click();
     await page.waitForFunction(() => window.__engineDev.report().open, null, { timeout: 30000 });
@@ -100,8 +98,6 @@ try {
     {
       const card = page.locator('section.card').filter({ has: page.locator('h2', { hasText: /Цвет|Colour|Color/ }) });
       await card.getByRole('button', { name: /^(В A|To A|Como A)$/ }).click();
-      // Clicking the card scrolled the page; the next pick needs the photo where it was measured.
-      await page.evaluate(() => window.scrollTo(0, 0));
       await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.8);
       await page.waitForTimeout(600);
       await page.mouse.click(box.x + 2, box.y + 2);
@@ -116,11 +112,7 @@ try {
       const swapped = await cmp.locator('.cmpslot .lbl').allInnerTexts();
       check(swapped[0].slice(4) === hexes[1].slice(4) && swapped[1].slice(4) === hexes[0].slice(4), `${lang}: ⇄ swaps A and B`);
       await cmp.locator('.cmpstage + .row .seg button').nth(2).click();
-      // The photo stays pinned on top: scroll the sheet to just under the pinned block.
-      await cmp.evaluate((n) => {
-        const pin = document.querySelector('nav.tabs')?.getBoundingClientRect().bottom ?? 0;
-        window.scrollTo(0, n.getBoundingClientRect().top + window.scrollY - pin - 8);
-      });
+      await cmp.scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
       await snap('compare');
       await scan('compare');
@@ -161,13 +153,16 @@ try {
       check(!after.full && (await page.locator('.stage').boundingBox()).height < 600, `${lang}: Escape leaves full screen`);
     }
 
-    const tabs = page.locator('nav.tabs button');
-    const nTabs = await tabs.count();
-    check(nTabs === 9, `${lang}: ${nTabs} sections`);
-    const names = await tabs.allInnerTexts();
-    for (let k = 1; k < nTabs; k++) {
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await tabs.nth(k).click();
+    // Five modes; inside them the same views as before.
+    check(await page.locator('nav.modes button').count() === 5, `${lang}: five modes`);
+    const SECTIONS = ['original', 'palette', 'values', 'notan', 'temperature', 'highlight', 'simplify', 'drawing', 'tattoo'];
+    const MODE = { original: 'photo', palette: 'color', highlight: 'color', tattoo: 'tattoo' };
+    const go = async (name) => {
+      await page.locator(`[data-mode=${MODE[name] ?? 'study'}]`).click();
+      if (!['original', 'tattoo'].includes(name)) await page.locator(`[data-section=${name}]`).click();
+    };
+    for (let k = 1; k < SECTIONS.length; k++) {
+      await go(SECTIONS[k]);
       await settle();
       const view = await page.evaluate(() => window.__engineDev.report().view.view);
       if (k === 1) {
@@ -237,12 +232,11 @@ try {
       }
       await page.locator('section.card.controls').last().scrollIntoViewIfNeeded();
       await snap(`${String(k).padStart(2, '0')}-${view}${k === 1 ? '-palette' : ''}`);
-      await scan(names[k]);
+      await scan(SECTIONS[k]);
     }
 
     // Grid over the photo, then an «i» explanation sheet.
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await tabs.nth(2).click();
+    await go('values');
     await settle();
     await page.locator('.chain button', { hasText: '#' }).click();
     await page.locator('details.common[open]').first().scrollIntoViewIfNeeded();
@@ -250,10 +244,44 @@ try {
     check(gridLines > 0, `${lang}: grid draws ${gridLines} lines over the photo`);
     await snap('grid');
     await scan('grid');
-    await page.locator('.i').first().click();
+    await page.locator('.body .i').first().click();
     await page.locator('.sheet').waitFor();
     await snap('hint');
     await scan('hint');
+
+    await page.locator('.sheet button').click();
+    // Before/after wipe, undo, and print: A4 sheets with a real PDF.
+    await page.locator('.hud button', { hasText: /Было|Before|Antes/ }).click();
+    check(await page.locator('.wipe').count() === 1, `${lang}: before/after handle appears`);
+    await page.locator('.wipe').focus();
+    await page.keyboard.press('ArrowLeft');
+    check(await page.locator('.wipe').getAttribute('aria-valuenow') === '48', `${lang}: arrow moves the divider by 2 %`);
+    await page.locator('.hud button', { hasText: /Было|Before|Antes/ }).click();
+    const levels = () => page.evaluate(() => window.__engineDev.report().view.values.levels);
+    const before = await levels();
+    await page.waitForTimeout(600);
+    await page.evaluate(() => window.__engineDev.set({ values: { ...window.__engineDev.report().view.values, levels: 4, highlight: -1 } }));
+    await page.waitForTimeout(700);
+    await page.locator('.top button[aria-label]').first().click();
+    await settle();
+    check(await levels() === before, `${lang}: undo returns ${before} levels`);
+    await page.locator('[data-mode=print]').click();
+    await page.locator('.print-stage svg').first().waitFor({ timeout: 30000 });
+    await page.waitForTimeout(1500);
+    await snap('print');
+    await scan('print');
+    const pdf = page.waitForEvent('download', { timeout: 60000 }).catch(() => null);
+    await page.locator('.print-panel button', { hasText: /PDF/ }).first().click();
+    const file = await pdf;
+    check(file?.suggestedFilename().endsWith('.pdf'), `${lang}: print saves ${file?.suggestedFilename()}`);
+    // A reload brings the work back without «Save».
+    await page.locator('[data-mode=study]').click();
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await page.waitForFunction(() => window.__engineDev?.report().open, null, { timeout: 30000 }).catch(() => {});
+    await settle();
+    const back = await page.evaluate(() => window.__engineDev.report());
+    check(!!back.open && back.view.view === 'values' && back.view.values.levels === before, `${lang}: the draft comes back after a reload`);
 
     const unnamed = await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => !(b.textContent.trim() || b.getAttribute('aria-label'))).map((b) => b.outerHTML.slice(0, 160)));
     check(unnamed.length === 0, `${lang}: every button has a name${unnamed.length ? ': ' + unnamed.join(' | ') : ''}`);
@@ -276,6 +304,7 @@ try {
     await page.waitForFunction(() => window.__engineDev.report().open, null, { timeout: 30000 });
     await settle();
     check((await report()).view.view === 'original', `B1 ${scheme}: a new photo opens Original in the engine too`);
+    await page.locator('[data-mode=study]').click();
     const contrast = await page.evaluate(() => {
       const el = document.querySelector('button.primary, label.btn.primary');
       const rgb = (v) => v.match(/[\d.]+/g).slice(0, 3).map(Number), lum = (a) => a.map((x) => (x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((n, x, i) => n + x * [0.2126, 0.7152, 0.0722][i], 0);
@@ -283,8 +312,10 @@ try {
       return (a + 0.05) / (b + 0.05);
     });
     check(contrast >= 4.5, `B1 ${scheme}: accent button text contrast ${contrast.toFixed(2)}:1`);
+    await page.locator('[data-mode=photo]').click();
     // Save, delete the open project, export must still work.
-    await page.locator('details.card summary').first().click();
+    const shelf = () => page.locator('.top button', { hasText: 'Projects' }).click();
+    await shelf();
     await page.getByRole('button', { name: 'Save as project' }).click();
     await page.locator('.project.on').waitFor({ timeout: 30000 });
     await page.locator('.project.on button[aria-label=Delete]').click();
@@ -294,6 +325,7 @@ try {
     await page.locator('.project.on button[aria-label=Delete]').click();
     await page.locator('dialog.ask .danger').click();
     await page.waitForFunction(() => !document.querySelector('.project'), null, { timeout: 30000 });
+    await page.locator('.shelf .head button[aria-label]').click();
     await settle();
     const dl = page.waitForEvent('download', { timeout: 30000 }).catch(() => null);
     await page.locator('.chain button', { hasText: 'PNG' }).click();

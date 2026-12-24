@@ -20,7 +20,12 @@ export interface ProjectMeta {
   /** Small JPEG of the latest step, for the list. */
   thumb?: Blob;
   bytes: number;
+  /** Palette settings and the A/B colours; checked where they are used. */
+  extra?: unknown;
 }
+
+/** The unsaved work (B6): one hidden project, rewritten as you go and restored after a reload. */
+export const DRAFT = 'draft';
 
 const DB = 'vishar-engine', VERSION = 1;
 
@@ -109,7 +114,7 @@ const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).sli
 
 export async function listProjects(): Promise<ProjectMeta[]> {
   const all = (await tx<ProjectMeta[]>('projects', 'readonly', (s) => s.getAll())) ?? [];
-  return all.sort((a, b) => b.updated - a.updated);
+  return all.filter((p) => p.id !== DRAFT).sort((a, b) => b.updated - a.updated);
 }
 
 export const getProject = (id: string) => tx<ProjectMeta>('projects', 'readonly', (s) => s.get(id));
@@ -142,8 +147,8 @@ async function thumbOf(blob: Blob, edits?: PhotoEdits): Promise<Blob | undefined
  * Saves the chain and view of a project: new steps are written, steps no longer in the chain
  * are removed. The original's blob is written once and kept.
  */
-export async function saveProject(p: { id?: string; name: string; chain: Array<{ label: string; blob: Blob; edits?: PhotoEdits }>; view: unknown }): Promise<ProjectMeta> {
-  const old = p.id ? await getProject(p.id) : undefined, id = old?.id ?? newId(), now = Date.now();
+export async function saveProject(p: { id?: string; name: string; chain: Array<{ label: string; blob: Blob; edits?: PhotoEdits }>; view: unknown; extra?: unknown }): Promise<ProjectMeta> {
+  const old = p.id ? await getProject(p.id) : undefined, id = old?.id ?? (p.id === DRAFT ? DRAFT : newId()), now = Date.now();
   const steps: ProjectStep[] = [];
   let bytes = 0;
   for (let k = 0; k < p.chain.length; k++) {
@@ -158,15 +163,15 @@ export async function saveProject(p: { id?: string; name: string; chain: Array<{
   const top = steps[steps.length - 1], oldTop = old?.steps[old.steps.length - 1];
   const same = !!old && oldTop?.key === top?.key && JSON.stringify(oldTop?.edits ?? null) === JSON.stringify(top?.edits ?? null);
   const thumb = same ? old!.thumb : last && (await thumbOf(last, top?.edits));
-  const meta: ProjectMeta = { id, name: p.name, created: old?.created ?? now, updated: now, steps, view: p.view, thumb, bytes };
+  const meta: ProjectMeta = { id, name: p.name, created: old?.created ?? now, updated: now, steps, view: p.view, thumb, bytes, extra: p.extra };
   await tx('projects', 'readwrite', (s) => { s.put(meta); });
   return meta;
 }
 
 /** Only the view settings changed (no new step): cheap, for autosave. */
-export async function saveView(id: string, view: unknown) {
+export async function saveView(id: string, view: unknown, extra?: unknown) {
   const old = await getProject(id);
-  if (old) await tx('projects', 'readwrite', (s) => { s.put({ ...old, view, updated: Date.now() }); });
+  if (old) await tx('projects', 'readwrite', (s) => { s.put({ ...old, view, extra, updated: Date.now() }); });
 }
 
 export async function renameProject(id: string, name: string) {
@@ -191,7 +196,7 @@ export async function exportProjectFile(id: string): Promise<{ blob: Blob; name:
   if (!p) throw new Error('проект не найден');
   const blobs = await Promise.all(p.steps.map((s) => getBlob(s.key)));
   const header = new TextEncoder().encode(JSON.stringify({
-    app: 'vishar-engine', name: p.name, created: p.created, view: p.view,
+    app: 'vishar-engine', name: p.name, created: p.created, view: p.view, extra: p.extra,
     steps: p.steps.map((s, k) => ({ label: s.label, type: blobs[k].type, size: blobs[k].size, ...(s.edits ? { edits: s.edits } : {}) })),
   }));
   const len = new Uint8Array(4);
@@ -205,7 +210,7 @@ export async function importProjectFile(file: Blob): Promise<ProjectMeta> {
   if (new TextDecoder().decode(head.subarray(0, MAGIC.length)) !== MAGIC) throw new Error('это не файл проекта Vishar');
   const len = new DataView(head.buffer).getUint32(MAGIC.length, true);
   let at = MAGIC.length + 4;
-  const h = JSON.parse(await file.slice(at, at + len).text()) as { name: string; view: unknown; steps: Array<{ label: string; type: string; size: number; edits?: unknown }> };
+  const h = JSON.parse(await file.slice(at, at + len).text()) as { name: string; view: unknown; extra?: unknown; steps: Array<{ label: string; type: string; size: number; edits?: unknown }> };
   at += len;
   const chain = h.steps.map((s) => {
     const blob = file.slice(at, at + s.size, s.type);
@@ -216,7 +221,7 @@ export async function importProjectFile(file: Blob): Promise<ProjectMeta> {
   if (at > file.size) throw new Error('файл проекта обрезан');
   // Materialise the slices so the project does not depend on the picked file.
   const owned = await Promise.all(chain.map(async (c) => ({ label: c.label, edits: c.edits, blob: new Blob([await c.blob.arrayBuffer()], { type: c.blob.type }) })));
-  return saveProject({ name: h.name, chain: owned, view: h.view });
+  return saveProject({ name: h.name, chain: owned, view: h.view, extra: h.extra });
 }
 
 export interface StorageInfo { persisted: boolean | null; usage: number | null; quota: number | null; kind: 'opfs' | 'indexeddb' }
