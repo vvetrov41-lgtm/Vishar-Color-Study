@@ -82,10 +82,17 @@
         {/if}
       </details>
     {/each}
+    <footer class="about">
+      <picture><source srcset="wordmark-white.webp" media="(prefers-color-scheme: dark)" /><img src="wordmark-black.webp" alt="Vishar" width="900" height="600" loading="lazy" /></picture>
+      <p>Color Study · {t('about.version')} {__ENGINE_VERSION__}</p>
+      <p>{t('start.private')}</p>
+    </footer>
   </div>
 </dialog>
 
 <style>
+  .about { text-align: center; color: var(--muted); font-size: 13px; }
+  .about img { width: 180px; height: auto; }
   dialog.help {
     /* Bottom sheet on narrow screens. */
     position: fixed;

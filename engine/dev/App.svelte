@@ -624,6 +624,9 @@
       if (await mayReplace()) await openProject(m);
     } catch (err) {
       projectMsg = t('proj.importFailed', { e: errText(err) });
+      if (!shelf) error = projectMsg;
+    } finally {
+      (e.target as HTMLInputElement).value = '';
     }
   }
 
@@ -788,7 +791,7 @@
     const all = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
     const ext = all.filter((r) => new URL(r.name).origin !== location.origin).map((r) => r.name);
     // Images fetched at all: only the built-in test photos may be here (opened from the chips).
-    const imgs = all.map((r) => new URL(r.name)).filter((u) => /\.(jpe?g|png|heic|heif|webp|dng)$/i.test(u.pathname) && !/(fixtures|samples)\//.test(u.pathname) && !/icon|touch/.test(u.pathname)).map((u) => u.pathname);
+    const imgs = all.map((r) => new URL(r.name)).filter((u) => /\.(jpe?g|png|heic|heif|webp|dng)$/i.test(u.pathname) && !/(fixtures|samples)\//.test(u.pathname) && !/icon|touch|wordmark-|v-light|v-dark|start-sample/.test(u.pathname)).map((u) => u.pathname);
     net = { total: all.length, external: ext, bodies: sentBodies, images: imgs };
   }
 
@@ -888,6 +891,16 @@
   }
   // Explanation sheet opened by an «i» next to a control.
   let hint: string | null = $state(null);
+  // Three first-run tips, one at a time; how many were dismissed is remembered on the device.
+  const TIPS = ['tip.tap', 'tip.study', 'tip.print'] as const;
+  let tipStep = $state(tipsSeen());
+  function tipsSeen(): number {
+    try { return new URLSearchParams(location.search).get('intro') === '0' ? 3 : Number(localStorage.getItem('vishar-tips')) || 0; } catch { return 0; }
+  }
+  function nextTip() {
+    tipStep += 1;
+    try { localStorage.setItem('vishar-tips', String(tipStep)); } catch { /* private mode: the tips come back next time */ }
+  }
   let sampleSize = $state(5);
   let picked: PickResult | null = $state(null);
   let loupeAt: { x: number; y: number } | null = $state(null);
@@ -1585,17 +1598,15 @@
 <!-- One photo input for every «open» button, first in the page: scripts and the camera share it. -->
 <input id="photo-input" class="vh" type="file" accept="image/*,.heic,.heif,.dng" onchange={onFile} />
 <input id="camera-input" class="vh" type="file" accept="image/*" capture="environment" onchange={onFile} />
+<input id="project-input" class="vh" type="file" accept=".vishar,application/octet-stream" onchange={onProjectFile} />
 
 <svelte:window onkeydown={fullKey} onkeyup={keyUp} onblur={() => (spaceHeld = false)} />
 
 <main class="app p-{panel}" class:empty={!opened} class:printing>
   <header class="top">
     <div class="brand">
-      <img src="icon-192.png" alt="" width="28" height="28" />
-      <div class="title">
-        <h1>Vishar Color Study</h1>
-        {#if INSTAGRAM.url}<a class="social" href={INSTAGRAM.url} target="_blank" rel="noopener noreferrer">{INSTAGRAM.handle}</a>{/if}
-      </div>
+      <picture><source srcset="v-dark.png" media="(prefers-color-scheme: dark)" /><img src="v-light.png" alt="" width="28" height="28" /></picture>
+      <h1 class="vh">Vishar Color Study</h1>
     </div>
     {#if opened}
       <button class="icon" onclick={() => travel()} disabled={!histFlags.undo || !!busy} aria-label={t('top.undo')} title={t('top.undo')}>↶</button>
@@ -1659,6 +1670,12 @@
         {/if}
       </div>
     {/if}
+    {#if opened && !full && !printing && !error && tipStep < TIPS.length}
+      <div class="tip" role="note">
+        <span>{t(TIPS[tipStep])}</span>
+        <button onclick={nextTip}>{t('common.gotIt')}</button>
+      </div>
+    {/if}
     {#if opened && !full}
       <button class="fsbtn" onclick={() => setFull(true)} aria-label={t('stage.fullscreen')} title={t('stage.fullscreen')}>⛶</button>
     {/if}
@@ -1707,11 +1724,17 @@
       <div class="body" bind:this={bodyBox}>
         {#if !opened}
     <section class="card start">
+      <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>Color Study</span></div>
+      <figure class="tri">
+        <img src="start-sample.webp" alt="" width="800" height="600" />
+        <figcaption><span>{t('start.tri.photo')}</span><span>{t('start.tri.tone')}</span><span>{t('start.tri.contour')}</span></figcaption>
+      </figure>
       <h2>{t('start.title')}</h2>
       <p class="muted">{t('start.lead')}</p>
       <div class="row">
         <label class="btn primary" for="photo-input">{t('start.open')}</label>
         <label class="btn" for="camera-input">{t('start.camera')}</label>
+        <label class="btn" for="project-input">{t('start.openFile')}</label>
       </div>
       <p class="muted">{t('start.private')}</p>
       <p class="label">{t('start.samples')}</p>
@@ -1725,6 +1748,7 @@
           {/each}
         {/if}
       </div>
+      {#if INSTAGRAM.url}<p><a class="social" href={INSTAGRAM.url} target="_blank" rel="noopener noreferrer">{INSTAGRAM.handle}</a></p>{/if}
     </section>
         {:else}
     <div class="openbar" class:hide={mode !== 'photo'}>
@@ -2687,7 +2711,7 @@
     --muted: #6e6e73;
     --card: #fafafa;
     --line: #e3e3e0;
-    --accent: #c2410c;
+    --accent: #1d1d1f;
     --on-accent: #fff;
     --warn: #a14a06;
     --ok: #15803d;
@@ -2702,8 +2726,8 @@
       --muted: #9a9aa0;
       --card: #242424;
       --line: #2c2c30;
-      --accent: #fb923c;
-      --on-accent: #1c0d04;
+      --accent: #f2f2f2;
+      --on-accent: #111;
       --ok: #4ade80;
       --bad: #f87171;
       --warn: #fbbf24;
@@ -2906,11 +2930,26 @@
     grid-template: 'top' auto 'stage' minmax(0, 1fr) 'strip' auto 'panel' auto 'nav' auto / minmax(0, 1fr);
     padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
-  .app.empty { grid-template-rows: auto 120px 0 minmax(0, 1fr) auto; }
+  .app.empty { grid-template-rows: auto 0 0 minmax(0, 1fr) auto; }
+  .app.empty:has(.stage [role='status']) { grid-template-rows: auto 120px 0 minmax(0, 1fr) auto; }
+  .app.empty .stagebox { overflow: visible; z-index: 3; }
   button, .btn, select { min-height: 44px; min-width: 44px; }
   .top { grid-area: top; padding: 2px 8px; background: var(--card); gap: 2px; }
   .top h1 { font-size: 15px; }
-  @media (max-width: 439px) { .brand img { display: none; } }
+  .brand picture, .brand img { display: block; }
+  .start { max-width: 640px; margin-inline: auto; }
+  .hero { display: flex; flex-direction: column; align-items: center; background: #0d0d0e; color: #ece8e1; border-radius: 12px; padding: 8px 0 14px; }
+  .hero img { width: min(260px, 70%); height: auto; }
+  .hero span { font-size: 17px; letter-spacing: 0.08em; }
+  .tri { margin: 10px 0; }
+  .tri img { display: block; width: 100%; max-height: 30dvh; object-fit: cover; border-radius: 12px; }
+  .tri figcaption { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; font-size: 12px; color: var(--muted); padding-top: 4px; }
+  .tip { position: absolute; left: 8px; right: 60px; top: 8px; z-index: 3; max-width: 420px; margin-inline: auto; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; font-size: 13px; pointer-events: none; }
+  .tip span { flex: 1; }
+  .tip button { pointer-events: auto; font-weight: 600; }
+  @media (orientation: portrait) and (min-width: 700px) {
+    .panel > .body { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
+  }
   .icon { padding: 0 8px; border-color: transparent; background: transparent; font-size: 20px; }
   .icon.wide { font-size: 14px; }
   .stagebox { grid-area: stage; position: relative; min-height: 0; }

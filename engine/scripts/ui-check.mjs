@@ -430,6 +430,27 @@ try {
     check(await page.locator('.app.p-half .big').isVisible(), 'W1: a tap shows the colour card');
     await ctx.close();
   }
+  // Brand: first screen, one tip at a time, about with the wordmark.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US', serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${PORT}/?draft=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    check(await page.locator('.hero img[alt=Vishar]').isVisible() && await page.getByText('Open file').isVisible(), 'brand: the first screen has the wordmark and «Open file»');
+    await page.getByRole('button', { name: 'Flash', exact: true }).click();
+    await page.locator('.tip').waitFor({ timeout: 30000 });
+    const first = await page.locator('.tip span').innerText();
+    await page.locator('.tip button').click();
+    check((await page.locator('.tip span').innerText()) !== first, 'brand: the next tip follows a dismissed one');
+    await page.locator('.tip button').click();
+    await page.locator('.tip button').click();
+    await page.reload();
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    check(await page.evaluate(() => localStorage.getItem('vishar-tips')) === '3', 'brand: dismissed tips stay dismissed');
+    await page.getByRole('button', { name: 'How to use' }).click();
+    check(await page.locator('dialog.help .about img[alt=Vishar]').count() === 1, 'brand: help ends with the about block');
+    await ctx.close();
+  }
   // Tap and hold on the photo must not select text (iPhone report). Chromium touch only: WebKit
   // draws the selection handles, so the real check is on the phone.
   {
