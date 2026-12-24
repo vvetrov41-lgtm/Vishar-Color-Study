@@ -83,7 +83,7 @@
 
   // Engine and storage errors come in Russian from the core: known ones are shown translated.
   const ERRORS: Array<[RegExp, Key]> = [
-    [/WebGL-контекст потерян/, 'err.glLost'], [/WebGL2 недоступен/, 'err.noWebgl'], [/не удалось декодировать/, 'err.decode'],
+    [/WebGL-контекст потерян/, 'err.glLost'], [/WebGL2 недоступен/, 'err.noWebgl'], [/не удалось декодировать|could not be decoded|decode/i, 'err.decode'],
     [/нечего экспортировать/, 'err.nothing'], [/не хватило памяти/, 'err.memory'], [/SVG есть только/, 'err.svgOnly'],
     [/прозрачный PNG есть только/, 'err.svgOnly'], [/трафарет делается/, 'err.stencilTab'], [/в полном размере экспортируются/, 'err.fullOnly'],
     [/это не файл проекта/, 'err.notProject'], [/файл проекта обрезан/, 'err.truncated'], [/проект не найден|нет файла проекта/, 'err.projectMissing'],
@@ -142,6 +142,7 @@
   let full = $state(false);
   let zoom = $state({ s: 1, x: 0, y: 0 });
   const ZOOM_MAX = 12;
+  let gestured = $state(false);
   const touches = new Map<number, { x: number; y: number }>();
   let gesture: { d: number; mx: number; my: number; z: { s: number; x: number; y: number } } | null = null;
   // The first finger of a pinch lands alone and already picks: the pinch puts the pick back.
@@ -165,6 +166,7 @@
     touches.clear();
     gesture = null;
     consumed = false;
+    gestured = false;
     release();
     document.body.classList.toggle('noscroll', on);
   }
@@ -190,6 +192,7 @@
     const [a, b] = [...touches.values()];
     gesture = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, z: { ...zoom } };
     consumed = true;
+    gestured = true;
     pinches++;
     release();
     if (beforePick) {
@@ -210,14 +213,37 @@
     node.addEventListener('touchstart', stop, { passive: false });
     return { destroy: () => node.removeEventListener('touchstart', stop) };
   }
+  // A mouse has one finger, and it is the pipette: the picture moves with the middle button,
+  // Space+drag, a sideways wheel or the arrows.
+  const PAN_STEP = 40;
+  let spaceHeld = false;
+  let drag: { id: number; x: number; y: number } | null = null;
+  function panBy(dx: number, dy: number) {
+    zoom = clampZoom({ s: zoom.s, x: zoom.x + dx, y: zoom.y + dy });
+    gestured = true;
+  }
+  function keyUp(e: KeyboardEvent) { if (e.key === ' ') spaceHeld = false; }
   function stageDown(e: PointerEvent) {
     // Buttons and tags over the photo keep their own pointer.
     if (!opened || (e.target as Element).closest('input, .hud, .fsbar, .fsbtn, .wipe')) return;
+    if (e.pointerType === 'mouse' && (e.button === 1 || (e.button === 0 && spaceHeld))) {
+      e.preventDefault();
+      e.stopPropagation();
+      box.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, ...stagePoint(e) };
+      return;
+    }
     touches.set(e.pointerId, stagePoint(e));
     if (touches.size === 1) beforePick = { picked, current, target: vs.highlight.target, level: vs.values.highlight, skin: vs.tattoo.skin };
     if (touches.size === 2) gestureStart();
   }
   function stageMove(e: PointerEvent) {
+    if (drag?.id === e.pointerId) {
+      const p = stagePoint(e);
+      panBy(p.x - drag.x, p.y - drag.y);
+      drag = { id: drag.id, ...p };
+      return;
+    }
     if (!touches.has(e.pointerId)) return;
     touches.set(e.pointerId, stagePoint(e));
     if (!gesture || touches.size < 2) return;
@@ -227,6 +253,7 @@
     zoom = clampZoom({ s, x: mx - cx * s, y: my - cy * s });
   }
   function stageUp(e: PointerEvent) {
+    if (drag?.id === e.pointerId) { drag = null; return; }
     touches.delete(e.pointerId);
     if (touches.size < 2) gesture = null;
     if (touches.size === 2) gestureStart();
@@ -235,13 +262,28 @@
   function stageWheel(e: WheelEvent) {
     if (!opened) return;
     e.preventDefault();
+    if (e.shiftKey) { panBy(-(e.deltaX || e.deltaY), 0); return; }
+    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { panBy(-e.deltaX, -e.deltaY); return; }
     const p = stagePoint(e);
+    gestured = true;
     zoomAt(Math.exp(-e.deltaY * 0.002), p.x, p.y);
   }
   function fullKey(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (shelf && e.key === 'Escape' && !ask) { shelf = false; return; }
     if (!opened || help || ask || editing || (e.target as Element)?.closest?.('input, select, textarea, dialog')) return;
+    if (e.key === ' ' && !(e.target as Element)?.closest?.('button, [role=button], [role=slider], a, summary, label')) {
+      spaceHeld = true;
+      e.preventDefault();
+      return;
+    }
+    const arrow = ({ ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[e.key];
+    // The wipe, the tone bounds and the tags take their own arrows first.
+    if (arrow && zoom.s > 1 && !e.defaultPrevented) {
+      e.preventDefault();
+      panBy(arrow[0] * PAN_STEP, arrow[1] * PAN_STEP);
+      return;
+    }
     if (e.key === 'Escape' && full) setFull(false);
     else if (e.key === '+' || e.key === '=') zoomAt(1.5);
     else if (e.key === '-') zoomAt(1 / 1.5);
@@ -1039,9 +1081,18 @@
     done?.(a);
   }
 
-  /** Steps or edits that exist only in memory are not replaced without asking. */
+  /** Work done by hand on this photo that only the draft holds. */
+  function hasWork(): boolean {
+    if (chain.length > 1 || chain[0]?.edits) return true;
+    if (!chain.length) return false;
+    const print = vs.print && JSON.stringify({ ...DEFAULT_PRINT, ...vs.print, basis: undefined }) !== JSON.stringify({ ...DEFAULT_PRINT, basis: undefined });
+    return !!(vs.values.manual || vs.values.tags?.some((x) => x !== null) || vs.values.mapColors?.some((x) => x !== null)
+      || pins.length || compareA || compareB || print || vs.tattoo.widthCm !== DEFAULT_VIEW.tattoo.widthCm);
+  }
+
+  /** Work that exists only in the draft is not replaced without asking. */
   async function mayReplace(): Promise<boolean> {
-    if (project || !(chain.length > 1 || chain[0]?.edits)) return true;
+    if (project || !hasWork()) return true;
     const a = await question({ text: t('ask.replace'), ok: t('ask.saveOpen'), alt: t('ask.discard') });
     if (a === 'cancel') return false;
     if (a === 'ok') { await newProject(); return !!project; }
@@ -1122,8 +1173,10 @@
   }
 
   /** Switching sections drops what belonged to the previous one: the colour card and the loupe. */
+  let bodyBox: HTMLDivElement | undefined = $state();
   function openSection(v: Section) {
-    if (v !== section) { current = null; picked = null; loupeAt = null; hint = null; }
+    error = '';
+    if (v !== section) { current = null; picked = null; loupeAt = null; hint = null; if (bodyBox) bodyBox.scrollTop = 0; }
     section = v;
     setView(v === 'palette' ? 'original' : v);
   }
@@ -1195,6 +1248,13 @@
     loupeAt = null;
   }
 
+  /** The colour card lives in the panel: a tap must not answer into a collapsed one. */
+  function lift() {
+    const tapped = pressed && !consumed && tool === 'pipette';
+    release();
+    if (tapped && panel === 'min') panel = 'half';
+  }
+
   // The loupe canvas mounts after loupeAt is set, so draw once it is bound.
   $effect(() => {
     if (lcanvas && picked && loupeAt) drawLoupe();
@@ -1246,7 +1306,10 @@
 
   function findOnPhoto(info: ColorInfo) {
     vs.highlight = { ...vs.highlight, target: [...info.lab] as [number, number, number] };
-    vs.view = 'highlight';
+    // Go to the section itself, keeping the colour card that asked.
+    const card = current;
+    goSection('highlight');
+    current = card;
   }
 
   async function copyCode(k: string, v: string) {
@@ -1523,7 +1586,7 @@
 <input id="photo-input" class="vh" type="file" accept="image/*,.heic,.heif,.dng" onchange={onFile} />
 <input id="camera-input" class="vh" type="file" accept="image/*" capture="environment" onchange={onFile} />
 
-<svelte:window onkeydown={fullKey} />
+<svelte:window onkeydown={fullKey} onkeyup={keyUp} onblur={() => (spaceHeld = false)} />
 
 <main class="app p-{panel}" class:empty={!opened} class:printing>
   <header class="top">
@@ -1546,7 +1609,7 @@
   <div class="stage" class:full class:off={printing} bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} use:noCallout
     onpointerdowncapture={stageDown} onpointermovecapture={stageMove} onpointerupcapture={stageUp} onpointercancelcapture={stageUp} onwheel={stageWheel}>
     <div class="zoom" style:transform={zoom.s === 1 ? undefined : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`}>
-    <canvas bind:this={canvas} onpointerdown={tap} onpointermove={move} onpointerup={release} onpointercancel={release}
+    <canvas bind:this={canvas} onpointerdown={tap} onpointermove={move} onpointerup={lift} onpointercancel={release}
       aria-label={opened ? `${t(TABS.find(([v]) => v === section)?.[1] ?? 'tab.original')}: ${opened.label}` : t('stage.empty')}></canvas>
     {#if gridLines}
       <svg class="overlay grid" width={stageW} height={stageH} aria-hidden="true">
@@ -1589,7 +1652,11 @@
           <button aria-pressed={wipe !== null} onclick={() => setWipe(wipe === null ? 0.5 : null)}>{t('hud.wipe')}</button>
           {#if section === 'values'}<button aria-pressed={tagsOn} onclick={() => (tagsOn = !tagsOn)}>{t('hud.tags')}</button>{/if}
         {/if}
-        {#if zoom.s > 1.01 && !full}<button onclick={() => (zoom = { s: 1, x: 0, y: 0 })}>{t('stage.zoomFit')} · {num(zoom.s, 1)}×</button>{/if}
+        {#if zoom.s > 1.01 && !full}
+          <button onclick={() => zoomAt(1 / 1.5)} aria-label={t('stage.zoomOut')} title={t('stage.zoomOut')}>−</button>
+          <button onclick={() => zoomAt(1.5)} disabled={zoom.s >= ZOOM_MAX} aria-label={t('stage.zoomIn')} title={t('stage.zoomIn')}>+</button>
+          <button onclick={() => (zoom = { s: 1, x: 0, y: 0 })}>{t('stage.zoomFit')} · {num(zoom.s, 1)}×</button>
+        {/if}
       </div>
     {/if}
     {#if opened && !full}
@@ -1603,14 +1670,14 @@
         <button onclick={() => (zoom = { s: 1, x: 0, y: 0 })} disabled={zoom.s === 1}>{t('stage.zoomFit')}</button>
         <button class="primary" onclick={() => setFull(false)} aria-label={t('stage.exitFull')} title={t('stage.exitFull')}>✕</button>
       </div>
-      <p class="fshint">{t('stage.zoomHint')}</p>
+      {#if !gestured}<p class="fshint">{t('stage.zoomHint')}</p>{/if}
     {/if}
     {#if !opened}<div class="cover"></div>{/if}
     {#if !opened && !busy}<p class="hint">{engine ? t('stage.empty') : error ? '' : t('stage.starting')}</p>{/if}
     {#if busy}<p class="hint" role="status">{busy}</p>{/if}
     {#if progress > 0}<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress * 100)}><span style="width: {Math.round(progress * 100)}%"></span></div>{/if}
   </div>
-  {#if error}<p class="error floating" role="alert">{error}</p>{/if}
+  {#if error}<div class="error floating" role="alert"><span>{error}</span><button onclick={() => (error = '')} aria-label={t('stage.exitFull')} title={t('stage.exitFull')}>✕</button></div>{/if}
   </div>
 
   {#if opened && printing}
@@ -1637,7 +1704,7 @@
           <i aria-hidden="true">{panel === 'full' ? '▾' : '▴'}</i>
         </button>
       {/if}
-      <div class="body">
+      <div class="body" bind:this={bodyBox}>
         {#if !opened}
     <section class="card start">
       <h2>{t('start.title')}</h2>
@@ -2688,7 +2755,7 @@
   .fsbar button { min-width: 40px; height: 40px; background: rgba(0, 0, 0, 0.5); color: #fff; border-color: rgba(255, 255, 255, 0.35); }
   .fsbar button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .fsname { flex: 1; min-width: 0; color: #fff; font-weight: 600; text-shadow: 0 1px 2px #000; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fshint { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); bottom: calc(10px + env(safe-area-inset-bottom)); margin: 0; padding: 4px 10px; border-radius: 12px; text-align: center; font-size: 12px; color: #fff; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
+  .fshint { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); bottom: calc(64px + env(safe-area-inset-bottom)); margin: 0; padding: 4px 10px; border-radius: 12px; text-align: center; font-size: 12px; color: #fff; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
   :global(body.noscroll) { overflow: hidden; }
   .hint { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); pointer-events: none; }
   .project { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
@@ -2773,7 +2840,7 @@
     border: 1px solid var(--muted); border-radius: 50%; color: var(--muted); font: italic 600 11px/1 Georgia, serif; cursor: pointer;
   }
   .sheet {
-    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 10;
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30;
     max-width: 640px; margin: 0 auto; padding: 14px; border-radius: 14px;
     background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
   }
@@ -2848,7 +2915,9 @@
   .icon.wide { font-size: 14px; }
   .stagebox { grid-area: stage; position: relative; min-height: 0; }
   .stage.off { visibility: hidden; }
-  .floating { position: absolute; left: 8px; right: 8px; top: 8px; margin: 0; padding: 8px; background: var(--card); border-radius: 8px; z-index: 3; }
+  .floating { position: absolute; left: 8px; right: 8px; top: 8px; margin: 0; padding: 0 0 0 10px; display: flex; align-items: center; gap: 8px; background: var(--card); border-radius: 8px; z-index: 3; }
+  .floating span { flex: 1; min-width: 0; padding: 8px 0; overflow-wrap: anywhere; }
+  .floating button { flex: none; border-color: transparent; background: transparent; }
   .hud { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
   .hud button { pointer-events: auto; background: color-mix(in srgb, var(--card) 90%, transparent); border-radius: 22px; padding: 0 14px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
   .hud button[aria-pressed='true'] { background: var(--fg); color: var(--bg); }

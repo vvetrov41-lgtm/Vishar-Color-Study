@@ -345,6 +345,91 @@ try {
     check(!errors.length, `B1 ${scheme}: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
   }
+  // W1–W4 of the usability audit: errors, work that must not be lost, moving a zoomed picture.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US', serviceWorkers: 'block' });
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`http://localhost:${PORT}/?draft=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    await page.locator('#photo-input').setInputFiles({ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a photo') });
+    await page.locator('.floating[role=alert]').waitFor({ timeout: 30000 });
+    const message = await page.locator('.floating span').innerText();
+    check(/could not read|couldn.t read|JPEG/i.test(message) && !/decod/i.test(message), `W1: a broken photo is explained in the interface language (${message})`);
+    await page.locator('.floating button').click();
+    check(await page.locator('.floating').count() === 0, 'W1: the error closes');
+    const settle = async () => {
+      await page.waitForFunction(() => !document.querySelector('.stage .hint[role=status]') && !document.querySelector('.progress'), null, { timeout: 60000 });
+      await page.waitForTimeout(500);
+    };
+    await page.getByRole('button', { name: 'Flash', exact: true }).click();
+    await page.waitForFunction(() => window.__engineDev.report().open, null, { timeout: 30000 });
+    await settle();
+    const box = await page.locator('.stage').boundingBox();
+    const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const transform = () => page.locator('.zoom').evaluate((n) => n.style.transform);
+    await page.mouse.move(mid.x, mid.y);
+    await page.mouse.wheel(0, -600);
+    await page.waitForTimeout(200);
+    let was = await transform();
+    check(was.includes('scale'), 'W4: the wheel zooms');
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(mid.x + 80, mid.y + 40, { steps: 4 });
+    await page.mouse.up({ button: 'middle' });
+    check((await transform()) !== was && !(await page.evaluate(() => !!window.__engineDev.report().viewer.picked)), 'W4: the middle button moves the picture and picks nothing');
+    was = await transform();
+    await page.keyboard.down('Space');
+    await page.mouse.down();
+    await page.mouse.move(mid.x - 40, mid.y - 30, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.up('Space');
+    check((await transform()) !== was && !(await page.evaluate(() => !!window.__engineDev.report().viewer.picked)), 'W4: Space and drag move it and pick nothing');
+    was = await transform();
+    await page.keyboard.press('ArrowRight');
+    check((await transform()) !== was, 'W4: the arrows move it');
+    was = await transform();
+    await page.keyboard.down('Shift');
+    await page.mouse.wheel(0, -120);
+    await page.keyboard.up('Shift');
+    await page.waitForTimeout(200);
+    check((await transform()) !== was && (await transform()).split('scale')[1] === was.split('scale')[1], 'W4: Shift and wheel move it sideways');
+    await page.locator('.hud button[aria-label="Zoom out"]').click();
+    await page.locator('.hud button', { hasText: 'Fit' }).click();
+    check((await transform()) === '', 'W4: the zoom buttons work outside full screen');
+    await page.mouse.click(mid.x, mid.y);
+    await page.getByRole('button', { name: 'Find on photo' }).click();
+    await page.waitForTimeout(500);
+    check((await page.evaluate(() => window.__engineDev.report().view.view)) === 'highlight' && await page.locator('[data-section=highlight][aria-current=page]').count() === 1
+      && await page.getByRole('button', { name: 'Find on photo' }).count() === 1, 'W1: «Find on photo» opens Highlight and keeps the colour card');
+    // W2: hand-moved tone bounds count as work.
+    await page.locator('[data-mode=study]').click();
+    await page.locator('[data-section=values]').click();
+    await page.locator('.tone-panel .handle').first().waitFor();
+    await page.locator('.tone-panel .handle').first().focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(400);
+    await page.locator('#photo-input').setInputFiles(new URL('../test/fixtures/portrait_1k.png', import.meta.url).pathname);
+    await page.locator('dialog.ask[open]').waitFor({ timeout: 10000 }).catch(() => {});
+    check(await page.locator('dialog.ask[open]').count() === 1, 'W2: moved tone bounds are not dropped without asking');
+    check(!errors.length, `W1–W4: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+  // W1: on a short phone a tap opens the panel that holds the colour card.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 667 }, locale: 'en-US', hasTouch: true, serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${PORT}/?draft=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    await page.getByRole('button', { name: 'Flash', exact: true }).click();
+    await page.waitForFunction(() => window.__engineDev.report().open, null, { timeout: 30000 });
+    await page.waitForTimeout(1000);
+    check(await page.locator('.app.p-min').count() === 1, 'W1: a short screen starts with the panel closed');
+    const c = await page.locator('.stage canvas').first().boundingBox();
+    await page.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2);
+    await page.locator('.app.p-half .big').waitFor({ timeout: 10000 }).catch(() => {});
+    check(await page.locator('.app.p-half .big').isVisible(), 'W1: a tap shows the colour card');
+    await ctx.close();
+  }
   // Tap and hold on the photo must not select text (iPhone report). Chromium touch only: WebKit
   // draws the selection handles, so the real check is on the phone.
   {
