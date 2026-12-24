@@ -15,6 +15,8 @@ import { DEFAULT_TATTOO, type FigureGround, type TattooParams } from './tattoo';
 import { DEFAULT_TEMPERATURE, TEMP_COOL, TEMP_WARM, tempColor, temperatureStats, type TemperatureParams } from './temperature';
 import { mapColorsFor } from './tonemap';
 import { DEFAULT_VALUES, levelOf, levelStats, validManual, valuesThresholds, type ValuesParams } from './values';
+import type { CropRect, Rotation } from './edit';
+import type { Orient } from './sheets';
 
 export type ViewKind = 'original' | 'values' | 'notan' | 'temperature' | 'highlight' | 'simplify' | 'drawing' | 'tattoo';
 export type Smoothing = 0 | 1 | 2;
@@ -30,6 +32,21 @@ export interface ViewState {
   simplify: SimplifyParams;
   drawing: DrawingParams;
   tattoo: TattooParams;
+  /** Print section (B8). Missing in old projects: automatic layout with the defaults. */
+  print?: PrintSettings;
+}
+
+/** How the artwork is laid out on A4 sheets. The printer correction is per device and is not here. */
+export interface PrintSettings {
+  mode: 'auto' | 'manual' | 'one';
+  orient: 'auto' | Orient;
+  marginMm: number;
+  overlapMm: number;
+  mirror: boolean;
+  /** Hand-placed sheets ('manual' and 'one'): top-left of the printable area, artwork mm. */
+  sheets: { x: number; y: number; orient: Orient }[];
+  /** The frame the positions refer to, so a later crop or turn keeps them on the same spot. */
+  basis?: { rotate: Rotation; flipH: boolean; crop: CropRect | null; sourceW: number; sourceH: number; widthMm: number };
 }
 
 export const DEFAULT_VIEW: ViewState = {

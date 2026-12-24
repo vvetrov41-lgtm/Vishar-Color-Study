@@ -6,7 +6,11 @@
 import { HEX_COLOR, MAP_PRESETS } from './tonemap';
 import { NEUTRAL } from './skin';
 import { validManual, type ValuesParams } from './values';
-import { DEFAULT_VIEW, type ViewState } from './view';
+import { DEFAULT_VIEW, type PrintSettings, type ViewState } from './view';
+import { normalizeEdits } from './edit';
+import { MAX_SHEETS } from './sheets';
+
+export const DEFAULT_PRINT: PrintSettings = { mode: 'auto', orient: 'auto', marginMm: 5, overlapMm: 10, mirror: false, sheets: [] };
 
 type Obj = Record<string, unknown>;
 
@@ -43,12 +47,40 @@ function values(raw: unknown): ValuesParams {
   return out;
 }
 
+const ORIENTS = ['portrait', 'landscape'] as const;
+
+/** Print settings from a project or a file: unknown fields dropped, numbers clamped (B8). */
+export function normalizePrint(raw: unknown): PrintSettings {
+  const r = obj(raw), d = DEFAULT_PRINT;
+  const out: PrintSettings = {
+    mode: one(r.mode, ['auto', 'manual', 'one'] as const, d.mode),
+    orient: one(r.orient, ['auto', ...ORIENTS] as const, d.orient),
+    marginMm: num(r.marginMm, d.marginMm, 0, 25),
+    overlapMm: num(r.overlapMm, d.overlapMm, 0, 30),
+    mirror: bool(r.mirror, d.mirror),
+    sheets: list(r.sheets).slice(0, MAX_SHEETS).flatMap((v) => {
+      const s = obj(v);
+      if (!Number.isFinite(s.x) || !Number.isFinite(s.y)) return [];
+      return [{ x: num(s.x, 0, -1e5, 1e5), y: num(s.y, 0, -1e5, 1e5), orient: one(s.orient, ORIENTS, 'portrait') }];
+    }),
+  };
+  const b = obj(r.basis);
+  const size = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 1e5;
+  if (size(b.sourceW) && size(b.sourceH) && size(b.widthMm)) {
+    const e = normalizeEdits({ rotate: b.rotate, flipH: b.flipH, crop: b.crop });
+    out.basis = { rotate: e.rotate, flipH: e.flipH, crop: e.crop, sourceW: Math.round(b.sourceW as number), sourceH: Math.round(b.sourceH as number), widthMm: b.widthMm as number };
+  }
+  return out;
+}
+
 export function normalizeView(raw: unknown): ViewState {
   const r = obj(raw), D = DEFAULT_VIEW;
   const n = obj(r.notan), tm = obj(r.temperature), hl = obj(r.highlight), sm = obj(r.simplify), dr = obj(r.drawing), tt = obj(r.tattoo);
   const T = D.tattoo, con = obj(tt.contrast), pg = obj(tt.pigments), ln = obj(tt.lines), ds = obj(tt.distance), sp = obj(tt.spread), sk = obj(tt.skin);
   const tones = list(pg.tonesL), own = triple(sk.own, 0, 255), cal = list(sk.cal);
   return {
+    // Absent in old projects and stays absent.
+    ...(r.print !== null && typeof r.print === 'object' ? { print: normalizePrint(r.print) } : {}),
     view: one(r.view, ['original', 'values', 'notan', 'temperature', 'highlight', 'simplify', 'drawing', 'tattoo'] as const, D.view),
     smoothing: one(r.smoothing, [0, 1, 2] as const, D.smoothing),
     values: values(r.values),
