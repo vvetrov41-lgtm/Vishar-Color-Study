@@ -27,18 +27,51 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
+/** RGBA rows → RGB rows, each prefixed with the PNG filter byte 1 (Sub). Alpha is dropped. */
+export function subFilterRows(rgba: Uint8Array, w: number, rows: number): Uint8Array {
+  const stride = w * 3 + 1, out = new Uint8Array(stride * rows);
+  for (let y = 0; y < rows; y++) {
+    const o = y * stride, s = y * w * 4;
+    out[o] = 1; // Sub: each byte minus the same channel of the pixel to the left
+    let pr = 0, pg = 0, pb = 0;
+    for (let x = 0; x < w; x++) {
+      const r = rgba[s + x * 4], g = rgba[s + x * 4 + 1], b = rgba[s + x * 4 + 2], q = o + 1 + x * 3;
+      out[q] = (r - pr) & 255; out[q + 1] = (g - pg) & 255; out[q + 2] = (b - pb) & 255;
+      pr = r; pg = g; pb = b;
+    }
+  }
+  return out;
+}
+
+/** 300 ppi in pixels per metre, for the pHYs chunk. */
+export const PPM_300DPI = 11811;
+
+export interface PngOptions {
+  /** Writes a pHYs chunk (same density on both axes, unit metre) before the first IDAT. */
+  pixelsPerMetre?: number;
+}
+
 export class PngWriter {
   private parts: BlobPart[] = [];
   private writer: WritableStreamDefaultWriter<Uint8Array>;
   private pump: Promise<void>;
   private rows = 0;
 
-  constructor(readonly w: number, readonly h: number) {
+  constructor(readonly w: number, readonly h: number, options: PngOptions = {}) {
     const ihdr = new Uint8Array(13), v = new DataView(ihdr.buffer);
     v.setUint32(0, w);
     v.setUint32(4, h);
     ihdr.set([8, 2, 0, 0, 0], 8);
     this.parts.push(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr) as BlobPart);
+    const ppm = options.pixelsPerMetre;
+    if (ppm !== undefined) {
+      if (!(Number.isInteger(ppm) && ppm > 0 && ppm <= 0x7fffffff)) throw new RangeError('pixelsPerMetre must be a positive integer');
+      const phys = new Uint8Array(9), pv = new DataView(phys.buffer);
+      pv.setUint32(0, ppm);
+      pv.setUint32(4, ppm);
+      phys[8] = 1; // unit: metre
+      this.parts.push(chunk('pHYs', phys) as BlobPart);
+    }
     const cs = new CompressionStream('deflate');
     this.writer = cs.writable.getWriter() as WritableStreamDefaultWriter<Uint8Array>;
     // Compressed bytes become IDAT chunks as they come; small pieces are gathered first.
@@ -66,17 +99,7 @@ export class PngWriter {
 
   /** Appends whole rows of RGBA pixels (alpha is dropped), top to bottom. */
   async addRows(rgba: Uint8Array, rows: number): Promise<void> {
-    const w = this.w, stride = w * 3 + 1, out = new Uint8Array(stride * rows);
-    for (let y = 0; y < rows; y++) {
-      const o = y * stride, s = y * w * 4;
-      out[o] = 1; // Sub: each byte minus the same channel of the pixel to the left
-      let pr = 0, pg = 0, pb = 0;
-      for (let x = 0; x < w; x++) {
-        const r = rgba[s + x * 4], g = rgba[s + x * 4 + 1], b = rgba[s + x * 4 + 2], q = o + 1 + x * 3;
-        out[q] = (r - pr) & 255; out[q + 1] = (g - pg) & 255; out[q + 2] = (b - pb) & 255;
-        pr = r; pg = g; pb = b;
-      }
-    }
+    const out = subFilterRows(rgba, this.w, rows);
     this.rows += rows;
     await this.writer.ready;
     await this.writer.write(out);
