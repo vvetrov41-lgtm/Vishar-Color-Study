@@ -6,6 +6,8 @@ import { editedSize, type PhotoEdits } from '../src/core/edit';
 import { A4, remapSheet, sheetWindow, widthAfterEdits, type Orient, type SheetRect } from '../src/core/sheets';
 import { crossPoints, FlateImageWriter, layoutForPrint, PrintPdfWriter, sheetSize, type FlateImage } from '../src/core/printpdf';
 import { PngWriter, PPM_300DPI } from '../src/core/png';
+import { toneText } from './locales/tone';
+import { drawLayout, drawPlate, fileLayout, LEGEND_H, PRINT_TAG, sheetTags, TAG_H, type SheetTag, type TagScene } from './tone';
 
 export { DEFAULT_PRINT };
 
@@ -118,6 +120,52 @@ export interface ExportJob {
   measuredMm: number;
   signal: AbortSignal;
   progress(done: number, total: number): void;
+  /** Tone tags (T7). Absent = the output is exactly as without the feature. */
+  tags?: { mode: 'sheets' | 'map'; scene: TagScene; lang: string };
+}
+
+/** Tags of every sheet in 'sheets' mode (and how many did not fit); empty otherwise. */
+export const tagsForSheets = (job: ExportJob) =>
+  job.tags?.mode === 'sheets'
+    ? sheetTags(job.tags.scene, job.sheets, job.widthMm, job.settings.marginMm, job.measuredMm)
+    : { sheets: job.sheets.map((): SheetTag[] => []), skipped: 0 };
+
+const DPMM = 300 / 25.4;
+
+/** The tone map page: the whole artwork with tags and leaders, and the levels with their areas. */
+function toneMapPage(bm: ImageBitmap, scene: TagScene, lang: string) {
+  const orient: Orient = bm.width > bm.height ? 'landscape' : 'portrait';
+  const [pw, ph] = orient === 'portrait' ? [A4.w, A4.h] : [A4.h, A4.w];
+  const ppmm = 200 / 25.4, m = 12, cols = orient === 'portrait' ? 3 : 4, rowH = 7;
+  const listH = Math.ceil(scene.k / cols) * rowH;
+  const unit = (PRINT_TAG.h / TAG_H) * ppmm, head = LEGEND_H * unit;
+  const boxW = (pw - 2 * m) * ppmm, boxH = (ph - 2 * m - 8 - listH - 4) * ppmm - head;
+  const q = Math.min(boxW / bm.width, boxH / bm.height), w = bm.width * q, h = bm.height * q;
+  const [c, g] = canvas(Math.round(pw * ppmm), Math.round(ph * ppmm));
+  const x = (c.width - w) / 2, y = (m + 8) * ppmm;
+  g.fillStyle = '#000';
+  g.font = `600 ${5 * ppmm}px system-ui, sans-serif`;
+  g.fillText(toneText(lang, 'mapTitle'), m * ppmm, (m + 4) * ppmm);
+  g.drawImage(bm, x, y + head, w, h);
+  drawLayout(g, scene, fileLayout(scene, w, h, unit), unit, x, y);
+  const top = y + head + h + 6 * ppmm, colW = boxW / cols;
+  scene.colors.forEach((color, l) => {
+    const cx = m * ppmm + (l % cols) * colW, cy = top + Math.floor(l / cols) * rowH * ppmm;
+    drawPlate(g, cx + 6 * ppmm, cy, 11 * ppmm, 5 * ppmm, scene.tags[l], color);
+    g.fillStyle = '#000';
+    g.font = `${2.8 * ppmm}px system-ui, sans-serif`;
+    g.textAlign = 'left';
+    const [lo, hi] = scene.range[l];
+    g.fillText(toneText(lang, 'mapRow', { lo: Math.round(lo), hi: Math.round(hi), share: Math.round(scene.share[l] * 100) }), cx + 13 * ppmm, cy, colW - 14 * ppmm);
+  });
+  return { c, g, orient };
+}
+
+export async function exportToneMapPng(bm: ImageBitmap, job: ExportJob): Promise<Blob> {
+  const { c, g } = toneMapPage(bm, job.tags!.scene, job.tags!.lang);
+  const png = new PngWriter(c.width, c.height, { pixelsPerMetre: Math.round(200 / 0.0254) });
+  await rows(c, g, png, job.signal);
+  return png.finish();
 }
 
 const BAND = 256;
@@ -170,6 +218,18 @@ export async function exportPdf(bm: ImageBitmap, job: ExportJob): Promise<Blob> 
     mirror: settings.mirror, mapImage: await flate(mc, mg, signal),
   });
   const fx = bm.width / frame.w, fy = bm.height / frame.h;
+  const tags = tagsForSheets(job), pictures = new Map<string, FlateImage>();
+  /** Each distinct tag is one small 300 dpi picture, shared by the pages. */
+  const stamp = async (t: SheetTag) => {
+    const key = `${t.l} ${t.w}`;
+    let image = pictures.get(key);
+    if (!image) {
+      const [c, g] = canvas(Math.round(t.w * DPMM), Math.round(t.h * DPMM));
+      drawPlate(g, c.width / 2, c.height / 2, c.width - 2, c.height - 2, t.text, job.tags!.scene.colors[t.l], 0);
+      pictures.set(key, (image = await flate(c, g, signal)));
+    }
+    return { image, x: t.x, y: t.y, w: t.w, h: t.h };
+  };
   for (let i = 0; i < sheets.length; i++) {
     stop(signal);
     job.progress(i, sheets.length);
@@ -180,7 +240,13 @@ export async function exportPdf(bm: ImageBitmap, job: ExportJob): Promise<Blob> 
       g.drawImage(bm, win.x0 * fx, win.y0 * fy, win.w * fx, win.h * fy, 0, 0, win.w, win.h);
       image = await flate(c, g, signal);
     }
-    pdf.addPage(image);
+    const stamps = [];
+    for (const t of tags.sheets[i]) stamps.push(await stamp(t));
+    pdf.addPage(image, stamps);
+  }
+  if (job.tags?.mode === 'map') {
+    const page = toneMapPage(bm, job.tags.scene, job.tags.lang);
+    pdf.addExtraPage(await flate(page.c, page.g, signal), page.orient);
   }
   stop(signal);
   job.progress(sheets.length, sheets.length);
@@ -214,6 +280,12 @@ export async function exportSheetPng(bm: ImageBitmap, job: ExportJob, index: num
     }
   }
   g.restore();
+  for (const t of tagsForSheets(job).sheets[index]) {
+    const x = settings.mirror ? pw - t.x : t.x;
+    drawPlate(g, x * ppmm, t.y * ppmm, t.w * ppmm, t.h * ppmm, t.text, job.tags!.scene.colors[t.l], 0);
+  }
+  g.textAlign = 'start';
+  g.textBaseline = 'alphabetic';
   g.fillStyle = '#000';
   g.font = `${2.5 * ppmm}px sans-serif`;
   g.fillText(`${s.id}  (${index + 1}/${sheets.length})`, m * ppmm, Math.max(2.5, m - 1.5) * ppmm);

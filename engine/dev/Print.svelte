@@ -6,8 +6,10 @@
   import type { PrintSettings } from '../src/core/view';
   import { i18n, num } from './i18n.svelte';
   import { PRINT_STRINGS, type PrintKey } from './locales/print';
+  import { toneText, type ToneKey } from './locales/tone';
+  import type { TagScene } from './tone';
   import {
-    basisOf, DEFAULT_PRINT, exportPdf, exportSheetPng, followEdits, LOW_PPI, MAX_PPI, moveSheetTo, planSheets,
+    basisOf, DEFAULT_PRINT, exportPdf, exportSheetPng, exportToneMapPng, followEdits, tagsForSheets, LOW_PPI, MAX_PPI, moveSheetTo, planSheets,
     positions, RULER_KEY, sourcePpi, validRuler, type ExportJob,
   } from './print';
 
@@ -25,8 +27,14 @@
     save(blob: Blob, name: string): Promise<void>;
     /** Expected width of full() in px when it is smaller than the edited photo (CPU views). */
     fullWidth?: number;
+    /**
+     * Tone tags (T7): the scene of the current Values settings, e.g.
+     * () => loadScene(engine, $state.snapshot(vs.values), { lang: i18n.lang, pins }).
+     * Absent = no «Tone tags» choice. null or a rejection = print without tags, with a message.
+     */
+    tagScene?: () => Promise<TagScene | null>;
   }
-  let { preview, full, widthCm, onwidth, edits, sourceW, sourceH, viewKey, settings, onsettings, save, fullWidth }: Props = $props();
+  let { preview, full, widthCm, onwidth, edits, sourceW, sourceH, viewKey, settings, onsettings, save, fullWidth, tagScene }: Props = $props();
 
   const tp = (key: PrintKey, p: Record<string, string | number> = {}) =>
     PRINT_STRINGS[i18n.lang][key].replace(/\{(\w+)\}/g, (m, k) => (p[k] != null ? String(p[k]) : m));
@@ -44,6 +52,22 @@
     ruler = validRuler(input.valueAsNumber);
     input.value = String(ruler);
     try { localStorage.setItem(RULER_KEY, String(ruler)); } catch {}
+  }
+
+  // Per device, not part of PrintSettings; old saved settings stay as they were.
+  const TAGS_KEY = 'vishar.print.tags';
+  type TagMode = 'none' | 'sheets' | 'map';
+  const TAG_MODES: [TagMode, ToneKey][] = [['none', 'printNone'], ['sheets', 'printSheets'], ['map', 'printMap']];
+  function readTags(): TagMode {
+    try {
+      const v = localStorage.getItem(TAGS_KEY);
+      return v === 'sheets' || v === 'map' ? v : 'none';
+    } catch { return 'none'; }
+  }
+  let tagMode = $state<TagMode>(readTags());
+  function setTags(v: TagMode) {
+    tagMode = v;
+    try { localStorage.setItem(TAGS_KEY, v); } catch {}
   }
 
   function commit(patch: Partial<PrintSettings>) {
@@ -247,7 +271,14 @@
     message = '';
     last = [];
     busy = { text: tp('preparing'), done: 0, total: job.sheets.length };
+    const mode = tagScene ? tagMode : 'none', lang = i18n.lang;
+    let note = '';
     try {
+      if (mode !== 'none') {
+        const scene = await tagScene!().catch(() => null);
+        if (scene) job.tags = { mode, scene, lang };
+        else note = toneText(lang, 'noTags');
+      }
       const blob = await full();
       if (ctl.signal.aborted) throw new DOMException('cancelled', 'AbortError');
       bm = await createImageBitmap(blob);
@@ -259,13 +290,17 @@
           job.progress(n, which.length);
           made.push({ blob: await exportSheetPng(bm, job, i), name: `vishar-a4-${cm}cm-${job.sheets[i].id}.png` });
         }
+        if (kind === 'all' && job.tags?.mode === 'map') made.push({ blob: await exportToneMapPng(bm, job), name: `vishar-a4-${cm}cm-tones.png` });
       }
+      const all = tagsForSheets(job);
+      // PNG of one sheet: only what was lost on the whole layout is worth telling.
+      if (all.skipped) note = toneText(lang, 'skipped', { n: all.skipped });
       for (const f of made) {
         if (ctl.signal.aborted) throw new DOMException('cancelled', 'AbortError');
         await save(f.blob, f.name);
       }
       last = made;
-      message = tp('done', { ppi: Math.round(Math.min(MAX_PPI, sourcePpi(bm.width, job.widthMm))) });
+      message = [tp('done', { ppi: Math.round(Math.min(MAX_PPI, sourcePpi(bm.width, job.widthMm))) }), note].filter(Boolean).join(' ');
     } catch (e) {
       message = (e as Error)?.name === 'AbortError' ? tp('cancelled') : tp('failed', { e: String((e as Error)?.message ?? e) });
     } finally {
@@ -341,6 +376,14 @@
         <input type="number" inputmode="numeric" min="0" max="30" step="1" value={s.overlapMm}
           onchange={(e) => numberField(e.currentTarget, 0, 30, s.overlapMm, (v) => relayout({ overlapMm: v }))} />
       </label>
+    {/if}
+    {#if tagScene}
+      <p class="muted">{toneText(i18n.lang, 'printTags')}</p>
+      <div class="seg" role="group" aria-label={toneText(i18n.lang, 'printTags')}>
+        {#each TAG_MODES as [v, key]}
+          <button aria-pressed={tagMode === v} onclick={() => setTags(v)}>{toneText(i18n.lang, key)}</button>
+        {/each}
+      </div>
     {/if}
     <label class="check"><input type="checkbox" checked={s.mirror} onchange={(e) => commit({ mirror: e.currentTarget.checked })} /> {tp('mirror')}</label>
 

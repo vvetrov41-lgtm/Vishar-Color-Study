@@ -105,6 +105,15 @@ export function crossPoints(sheets: readonly SheetPos[]): { x: number; y: number
   return out;
 }
 
+/** A small picture placed on a sheet page; x, y = centre in paper mm from the top-left, before mirroring. */
+export interface PdfStamp {
+  image: FlateImage;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface PrintPdfOptions {
   /** Size of the pixel frame the sheet images are cut from. */
   frameW: number;
@@ -132,6 +141,7 @@ export class PrintPdfWriter {
   private offsets: number[] = [];
   private objects = 5; // 1 catalog, 2 pages, 3 font, 4 cross, 5 contour
   private pages: number[] = [];
+  private readonly stamps = new Map<FlateImage, number>();
   private next = 0;
   private done = false;
   private readonly margin: number;
@@ -172,7 +182,7 @@ export class PrintPdfWriter {
    * Adds the page of the next sheet. `image` is the window(nextSheet) pixels; it may be
    * omitted when the window is null or the page is vector only.
    */
-  addPage(image?: FlateImage | null): void {
+  addPage(image?: FlateImage | null, stamps: readonly PdfStamp[] = []): void {
     const o = this.o, i = this.next, sheet = o.sheets[i], m = this.margin, f = this.f;
     if (this.done || !sheet) throw new Error('PDF: no sheet left');
     const win = this.window(i);
@@ -203,10 +213,28 @@ export class PrintPdfWriter {
       if (p.sheets.includes(i)) c.push(`q 1 0 0 1 ${pt(X(p.x))} ${pt(ph - Y(p.y))} cm /X0 Do Q`);
     }
     c.push('Q');
+    // Stamps (tone tags) stay readable: a mirrored page moves their place, not their picture.
+    const names = new Set<number>();
+    for (const t of stamps) {
+      let id = this.stamps.get(t.image);
+      if (id === undefined) this.stamps.set(t.image, (id = this.image(t.image)));
+      names.add(id);
+      const x = (o.mirror ? pw - t.x : t.x) - t.w / 2;
+      c.push(`q ${pt(t.w)} 0 0 ${pt(t.h)} ${pt(x)} ${pt(ph - t.y - t.h / 2)} cm /S${id} Do Q`);
+    }
+    for (const id of names) xobjects += ` /S${id} ${id} 0 R`;
     const label = `${sheet.id}  (${i + 1}/${o.sheets.length})${o.mirror ? '  mirrored' : ''}`;
     c.push(`0 g ${this.text(label, m, Math.max(1, m - 2.5), 7)}`);
     this.page(pw, ph, xobjects, c.join('\n'));
     this.next++;
+  }
+
+  /** A whole-page picture after the sheets (the tone map). */
+  addExtraPage(image: FlateImage, orient: Orient): void {
+    if (this.done || this.next !== this.o.sheets.length) throw new Error('PDF: extra pages go after the sheets');
+    const [pw, ph] = orient === 'portrait' ? [A4.w, A4.h] : [A4.h, A4.w];
+    const id = this.image(image);
+    this.page(pw, ph, `/Im0 ${id} 0 R`, `q ${pt(pw)} 0 0 ${pt(ph)} 0 0 cm /Im0 Do Q`);
   }
 
   async finish(): Promise<Blob> {
