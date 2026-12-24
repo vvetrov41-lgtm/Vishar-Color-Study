@@ -81,6 +81,11 @@ uniform int uNThr;
 uniform float uLevelGray[20];
 uniform float uLevelL[20];
 uniform bool uShowHue;
+uniform bool uMap;          // tone map: paint by level colour
+uniform vec3 uLevelColor[20];
+uniform int uFocusStyle;    // around the highlighted level: 0 fade, 1 grey
+uniform sampler2D uOrig;    // unsmoothed working copy, the "before" side of the wipe
+uniform float uWipe;        // image x below this shows uOrig; < 0 off (always off off-screen)
 uniform int uHighlight;
 uniform float uNotanThr[2];
 uniform int uNotanN;
@@ -100,6 +105,8 @@ out vec4 outColor;
 
 const float FADE_KEEP = 0.3;
 const float FADE_TO = 230.0 / 255.0;
+const float FOCUS_GRAY = 168.0;
+const float FOCUS_KEEP = 0.35;
 
 vec3 tempColor(float t) {
   t = clamp(t, -1.0, 1.0);
@@ -157,7 +164,12 @@ void main() {
   vec2 p = vec2(vUv.x, uFlip ? 1.0 - vUv.y : vUv.y);
   vec2 uv = (p - uRect.xy) / uRect.zw;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = uBg; return; }
-  if (uView == 5) { outColor = vec4(texture(uRes, uv).rgb, 1.0); return; }
+  vec3 before = texture(uOrig, uv).rgb;
+  if (uView == 5) {
+    vec3 res = texture(uRes, uv).rgb;
+    outColor = vec4(uv.x < uWipe ? before : res, 1.0);
+    return;
+  }
   vec3 c = texture(uSrc, uv).rgb;
   vec3 o = c;
   if (uView != 0) {
@@ -175,8 +187,12 @@ void main() {
     } else if (uView == 1) {
       int lev = 0;
       for (int i = 0; i < 19; i++) { if (i >= uNThr) break; if (tone > uThr[i]) lev++; }
-      o = uShowHue ? labToSrgb(vec3(uLevelL[lev], lab.yz)) : vec3(uLevelGray[lev] / 255.0);
-      if (uHighlight >= 0 && lev != uHighlight) o = o * FADE_KEEP + FADE_TO * (1.0 - FADE_KEEP);
+      if (uMap) o = uLevelColor[lev] / 255.0;
+      else o = uShowHue ? labToSrgb(vec3(uLevelL[lev], lab.yz)) : vec3(uLevelGray[lev] / 255.0);
+      if (uHighlight >= 0 && lev != uHighlight) {
+        if (uFocusStyle == 1) o = vec3((FOCUS_GRAY + (uLevelGray[lev] - 128.0) * FOCUS_KEEP) / 255.0);
+        else o = o * FADE_KEEP + FADE_TO * (1.0 - FADE_KEEP);
+      }
     } else if (uView == 2) {
       int lev = 0;
       for (int i = 0; i < 2; i++) { if (i >= uNotanN) break; if (tone > uNotanThr[i]) lev++; }
@@ -192,5 +208,5 @@ void main() {
       }
     }
   }
-  outColor = vec4(o, 1.0);
+  outColor = vec4(uv.x < uWipe ? before : o, 1.0);
 }`;

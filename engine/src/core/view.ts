@@ -13,7 +13,10 @@ import type { ContrastPair } from './contrast';
 import type { MissColor, UsedInk } from './pigments';
 import { DEFAULT_TATTOO, type FigureGround, type TattooParams } from './tattoo';
 import { DEFAULT_TEMPERATURE, TEMP_COOL, TEMP_WARM, tempColor, temperatureStats, type TemperatureParams } from './temperature';
-import { DEFAULT_VALUES, levelOf, levelStats, valuesThresholds, type ValuesParams } from './values';
+import { mapColorsFor } from './tonemap';
+import { DEFAULT_VALUES, levelOf, levelStats, validManual, valuesThresholds, type ValuesParams } from './values';
+import type { CropRect, Rotation } from './edit';
+import type { Orient } from './sheets';
 
 export type ViewKind = 'original' | 'values' | 'notan' | 'temperature' | 'highlight' | 'simplify' | 'drawing' | 'tattoo';
 export type Smoothing = 0 | 1 | 2;
@@ -29,6 +32,21 @@ export interface ViewState {
   simplify: SimplifyParams;
   drawing: DrawingParams;
   tattoo: TattooParams;
+  /** Print section (B8). Missing in old projects: automatic layout with the defaults. */
+  print?: PrintSettings;
+}
+
+/** How the artwork is laid out on A4 sheets. The printer correction is per device and is not here. */
+export interface PrintSettings {
+  mode: 'auto' | 'manual' | 'one';
+  orient: 'auto' | Orient;
+  marginMm: number;
+  overlapMm: number;
+  mirror: boolean;
+  /** Hand-placed sheets ('manual' and 'one'): top-left of the printable area, artwork mm. */
+  sheets: { x: number; y: number; orient: Orient }[];
+  /** The frame the positions refer to, so a later crop or turn keeps them on the same spot. */
+  basis?: { rotate: Rotation; flipH: boolean; crop: CropRect | null; sourceW: number; sourceH: number; widthMm: number };
 }
 
 export const DEFAULT_VIEW: ViewState = {
@@ -52,6 +70,9 @@ export const MAX_LEVELS = 20;
 /** Highlight: levels other than the tapped one fade towards light grey. */
 export const FADE_KEEP = 0.3;
 export const FADE_TO = 230;
+/** Tone map: levels other than the tapped one turn grey, FOCUS_GRAY + (levelGray − 128) · FOCUS_KEEP. */
+export const FOCUS_GRAY = 168;
+export const FOCUS_KEEP = 0.35;
 /** Notan output greys, darkest first; the middle one is L* 50. */
 export const NOTAN_GRAYS = { 2: [0, 255], 3: [0, 119, 255] } as const;
 
@@ -63,6 +84,10 @@ export interface ViewPlan {
   levelL: number[];
   showHue: boolean;
   highlight: number;
+  /** Tone map: sRGB 0..255, 3 × MAX_LEVELS (unused levels 0); empty = paint by tone. */
+  levelColor?: number[];
+  /** Other levels around the highlighted one: 0 fade towards light grey, 1 grey (tone map). */
+  focusStyle?: 0 | 1;
   notanThresholds: number[];
   invert: boolean;
   neutral: number;
@@ -98,18 +123,23 @@ export interface TattooStats {
 export function planView(state: ViewState, h: Histograms): { plan: ViewPlan; stats: ViewStats } {
   const plan: ViewPlan = {
     view: VIEW_CODE[state.view], scale: 0, thresholds: [], levelGray: [], levelL: [],
-    showHue: false, highlight: -1, notanThresholds: [], invert: false, neutral: 0, spread: 1, tempStyle: 0,
+    showHue: false, highlight: -1, levelColor: [], focusStyle: 0, notanThresholds: [], invert: false, neutral: 0, spread: 1, tempStyle: 0,
     hlTarget: [0, 0, 0], hlTol: 0, hlMode: 0,
   };
   const stats: ViewStats = {};
   if (state.view === 'values') {
     const v = state.values, hist = h[v.scale];
-    const t = valuesThresholds(hist, v, v.scale === 'luma' && v.method === 'kmeans');
+    const t = validManual(v.manual, v.levels) ? [...v.manual] : valuesThresholds(hist, v, v.scale === 'luma' && v.method === 'kmeans');
     const ls = levelStats(hist, t, v.scale, v.brightness);
     Object.assign(plan, {
       scale: v.scale === 'luma' ? 1 : 0, thresholds: t, levelGray: ls.gray, levelL: ls.lstar,
       showHue: v.showHue, highlight: v.highlight < t.length + 1 ? v.highlight : -1,
     });
+    if (v.paint === 'map') {
+      const colors = mapColorsFor(v.mapPreset ?? 'gray', ls.gray, v.mapColors);
+      while (colors.length < MAX_LEVELS * 3) colors.push(0);
+      Object.assign(plan, { levelColor: colors, focusStyle: 1, showHue: false });
+    }
     stats.values = { thresholds: t, gray: ls.gray, share: ls.share };
   } else if (state.view === 'notan') {
     const n = state.notan, r = notanThresholds(h[n.scale], n);
@@ -180,8 +210,14 @@ export function renderReference(src: Uint8Array | Uint8ClampedArray, plan: ViewP
       const [L, A, B] = srgbToLab(r, g, b);
       if (plan.view === 1) {
         const lev = levelOf(toneOf(r, g, b, plan.scale, L), plan.thresholds);
-        o = plan.showHue ? labToSrgb(plan.levelL[lev], A, B) : [plan.levelGray[lev], plan.levelGray[lev], plan.levelGray[lev]];
-        if (plan.highlight >= 0 && lev !== plan.highlight) o = fade(o);
+        if (plan.levelColor?.length) o = [plan.levelColor[lev * 3], plan.levelColor[lev * 3 + 1], plan.levelColor[lev * 3 + 2]];
+        else o = plan.showHue ? labToSrgb(plan.levelL[lev], A, B) : [plan.levelGray[lev], plan.levelGray[lev], plan.levelGray[lev]];
+        if (plan.highlight >= 0 && lev !== plan.highlight) {
+          if (plan.focusStyle === 1) {
+            const q = FOCUS_GRAY + (plan.levelGray[lev] - 128) * FOCUS_KEEP;
+            o = [q, q, q];
+          } else o = fade(o);
+        }
       } else if (plan.view === 2) {
         const grays = NOTAN_GRAYS[plan.notanThresholds.length === 2 ? 3 : 2];
         let lev = levelOf(toneOf(r, g, b, plan.scale, L), plan.notanThresholds);

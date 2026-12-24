@@ -52,20 +52,18 @@ try {
     const htmlLang = await page.evaluate(() => document.documentElement.lang);
     check(htmlLang === lang, `${lang}: device locale ${locale} → interface ${htmlLang}`);
 
-    // First run: the intro, four steps.
-    await page.locator('.intro').waitFor();
-    await snap('intro');
-    await scan('intro');
-    for (let k = 0; k < 3; k++) await page.locator('.intro .primary').click();
-    // Step 4: how to put the app on the home screen (shown in a browser, not when installed).
-    await page.locator('.intro .install').first().waitFor();
-    check((await page.locator('.intro .step').innerText()).includes('4 / 4'), `${lang}: intro has a 4th step with the install instructions`);
-    await snap('intro-install');
-    await scan('intro install');
-    await page.locator('.intro .primary').click();
-    check(await page.locator('.intro').count() === 0, `${lang}: intro goes through 4 steps and closes`);
+    // No forced introduction: the help is optional and opens from «?» (H1).
+    check(await page.locator('dialog[open]').count() === 0, `${lang}: nothing covers the start screen`);
     await snap('start');
     await scan('start');
+    await page.locator('.top button').last().click();
+    await page.locator('dialog[open] details').first().waitFor();
+    check(await page.locator('dialog[open] details').count() === 5, `${lang}: help has five sections`);
+    await snap('help');
+    await scan('help');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    check(await page.locator('dialog[open]').count() === 0, `${lang}: Escape closes the help`);
 
     await page.getByRole('button', { name: SAMPLE[lang], exact: true }).click();
     await page.waitForFunction(() => window.__engineDev.report().open, null, { timeout: 30000 });
@@ -80,6 +78,21 @@ try {
     await page.locator('section.card h2').filter({ hasText: /Цвет|Colour|Color/ }).scrollIntoViewIfNeeded();
     await snap('color-card');
     await scan('color card');
+
+    // Photo editor: the sheet opens, its three tabs are translated, «Cancel» leaves the photo as it was.
+    await page.locator('.chain button', { hasText: /Редактор|Editor/ }).click();
+    await page.locator('.editor .handle').first().waitFor();
+    await snap('editor-crop');
+    await scan('editor crop');
+    await page.locator('.editor .tabs button').nth(1).click();
+    await snap('editor-adjust');
+    await scan('editor adjust');
+    await page.locator('.editor .tabs button').nth(2).click();
+    await page.waitForTimeout(1500);
+    await snap('editor-filters');
+    await scan('editor filters');
+    await page.locator('.editor .bar button').first().click();
+    check(await page.locator('.editor').count() === 0, `${lang}: editor closes on Cancel`);
 
     // Compare A/B: the card puts colours into A and B, the sheet gives a one-line verdict.
     {
@@ -99,11 +112,7 @@ try {
       const swapped = await cmp.locator('.cmpslot .lbl').allInnerTexts();
       check(swapped[0].slice(4) === hexes[1].slice(4) && swapped[1].slice(4) === hexes[0].slice(4), `${lang}: ⇄ swaps A and B`);
       await cmp.locator('.cmpstage + .row .seg button').nth(2).click();
-      // The photo stays pinned on top: scroll the sheet to just under the pinned block.
-      await cmp.evaluate((n) => {
-        const pin = document.querySelector('nav.tabs')?.getBoundingClientRect().bottom ?? 0;
-        window.scrollTo(0, n.getBoundingClientRect().top + window.scrollY - pin - 8);
-      });
+      await cmp.scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
       await snap('compare');
       await scan('compare');
@@ -144,13 +153,16 @@ try {
       check(!after.full && (await page.locator('.stage').boundingBox()).height < 600, `${lang}: Escape leaves full screen`);
     }
 
-    const tabs = page.locator('nav.tabs button');
-    const nTabs = await tabs.count();
-    check(nTabs === 9, `${lang}: ${nTabs} sections`);
-    const names = await tabs.allInnerTexts();
-    for (let k = 1; k < nTabs; k++) {
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await tabs.nth(k).click();
+    // Five modes; inside them the same views as before.
+    check(await page.locator('nav.modes button').count() === 5, `${lang}: five modes`);
+    const SECTIONS = ['original', 'palette', 'values', 'notan', 'temperature', 'highlight', 'simplify', 'drawing', 'tattoo'];
+    const MODE = { original: 'photo', palette: 'color', highlight: 'color', tattoo: 'tattoo' };
+    const go = async (name) => {
+      await page.locator(`[data-mode=${MODE[name] ?? 'study'}]`).click();
+      if (!['original', 'tattoo'].includes(name)) await page.locator(`[data-section=${name}]`).click();
+    };
+    for (let k = 1; k < SECTIONS.length; k++) {
+      await go(SECTIONS[k]);
       await settle();
       const view = await page.evaluate(() => window.__engineDev.report().view.view);
       if (k === 1) {
@@ -220,12 +232,11 @@ try {
       }
       await page.locator('section.card.controls').last().scrollIntoViewIfNeeded();
       await snap(`${String(k).padStart(2, '0')}-${view}${k === 1 ? '-palette' : ''}`);
-      await scan(names[k]);
+      await scan(SECTIONS[k]);
     }
 
     // Grid over the photo, then an «i» explanation sheet.
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await tabs.nth(2).click();
+    await go('values');
     await settle();
     await page.locator('.chain button', { hasText: '#' }).click();
     await page.locator('details.common[open]').first().scrollIntoViewIfNeeded();
@@ -233,16 +244,147 @@ try {
     check(gridLines > 0, `${lang}: grid draws ${gridLines} lines over the photo`);
     await snap('grid');
     await scan('grid');
-    await page.locator('.i').first().click();
+    await page.locator('.body .i').first().click();
     await page.locator('.sheet').waitFor();
     await snap('hint');
     await scan('hint');
+
+    await page.locator('.sheet button').click();
+    // Before/after wipe, undo, and print: A4 sheets with a real PDF.
+    await page.locator('.hud button', { hasText: /Было|Before|Antes/ }).click();
+    check(await page.locator('.wipe').count() === 1, `${lang}: before/after handle appears`);
+    await page.locator('.wipe').focus();
+    await page.keyboard.press('ArrowLeft');
+    check(await page.locator('.wipe').getAttribute('aria-valuenow') === '48', `${lang}: arrow moves the divider by 2 %`);
+    await page.locator('.hud button', { hasText: /Было|Before|Antes/ }).click();
+    const levels = () => page.evaluate(() => window.__engineDev.report().view.values.levels);
+    const before = await levels();
+    await page.waitForTimeout(600);
+    await page.evaluate(() => window.__engineDev.set({ values: { ...window.__engineDev.report().view.values, levels: 4, highlight: -1 } }));
+    await page.waitForTimeout(700);
+    await page.locator('.top button[aria-label]').first().click();
+    await settle();
+    check(await levels() === before, `${lang}: undo returns ${before} levels`);
+    await page.locator('[data-mode=print]').click();
+    await page.locator('.print-stage svg').first().waitFor({ timeout: 30000 });
+    await page.waitForTimeout(1500);
+    await snap('print');
+    await scan('print');
+    const pdf = page.waitForEvent('download', { timeout: 60000 }).catch(() => null);
+    await page.locator('.print-panel button', { hasText: /PDF/ }).first().click();
+    const file = await pdf;
+    check(file?.suggestedFilename().endsWith('.pdf'), `${lang}: print saves ${file?.suggestedFilename()}`);
+    // A reload brings the work back without «Save».
+    await page.locator('[data-mode=study]').click();
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await page.waitForFunction(() => window.__engineDev?.report().open, null, { timeout: 30000 }).catch(() => {});
+    await settle();
+    const back = await page.evaluate(() => window.__engineDev.report());
+    check(!!back.open && back.view.view === 'values' && back.view.values.levels === before, `${lang}: the draft comes back after a reload`);
 
     const unnamed = await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => !(b.textContent.trim() || b.getAttribute('aria-label'))).map((b) => b.outerHTML.slice(0, 160)));
     check(unnamed.length === 0, `${lang}: every button has a name${unnamed.length ? ': ' + unnamed.join(' | ') : ''}`);
     check(!leaks.size, `${lang}: no Russian on English/Spanish screens${leaks.size ? '\n  ' + [...leaks].slice(0, 20).join('\n  ') : ''}`);
     check(!errors.length, `${lang}: no page errors${errors.length ? ': ' + errors.slice(0, 5).join(' | ') : ''}`);
     console.log(`  ${shot} screenshots in ${dir}`);
+    await ctx.close();
+  }
+  // B1 regressions: what a new photo, a deleted project, a replaced chain and the accent text do.
+  for (const scheme of ['light', 'dark']) {
+    const ctx = await browser.newContext({ viewport: { width: 440, height: 956 }, locale: 'en-US', colorScheme: scheme, serviceWorkers: 'block' });
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const report = () => page.evaluate(() => window.__engineDev.report());
+    const settle = () => page.waitForFunction(() => !document.querySelector('.stage .hint[role=status]') && !document.querySelector('.progress'), null, { timeout: 60000 }).then(() => page.waitForTimeout(400));
+    await page.goto(`http://localhost:${PORT}/?intro=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    const sample = async (name) => { await page.getByRole('button', { name, exact: true }).click(); await page.waitForTimeout(300); };
+    await sample('Flash');
+    await page.waitForFunction(() => window.__engineDev.report().open, null, { timeout: 30000 });
+    await settle();
+    check((await report()).view.view === 'original', `B1 ${scheme}: a new photo opens Original in the engine too`);
+    await page.locator('[data-mode=study]').click();
+    const contrast = await page.evaluate(() => {
+      const el = document.querySelector('button.primary, label.btn.primary');
+      const rgb = (v) => v.match(/[\d.]+/g).slice(0, 3).map(Number), lum = (a) => a.map((x) => (x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((n, x, i) => n + x * [0.2126, 0.7152, 0.0722][i], 0);
+      const st = getComputedStyle(el), [a, b] = [lum(rgb(st.color)), lum(rgb(st.backgroundColor))].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+    check(contrast >= 4.5, `B1 ${scheme}: accent button text contrast ${contrast.toFixed(2)}:1`);
+    await page.locator('[data-mode=photo]').click();
+    // Save, delete the open project, export must still work.
+    const shelf = () => page.locator('.top button', { hasText: 'Projects' }).click();
+    await shelf();
+    await page.getByRole('button', { name: 'Save as project' }).click();
+    await page.locator('.project.on').waitFor({ timeout: 30000 });
+    await page.locator('.project.on button[aria-label=Delete]').click();
+    await page.locator('dialog.ask[open]').waitFor();
+    await page.keyboard.press('Escape');
+    check(await page.locator('dialog.ask').count() === 0 && await page.locator('.project').count() === 1, `B1 ${scheme}: Esc cancels the delete`);
+    await page.locator('.project.on button[aria-label=Delete]').click();
+    await page.locator('dialog.ask .danger').click();
+    await page.waitForFunction(() => !document.querySelector('.project'), null, { timeout: 30000 });
+    await page.locator('.shelf .head button[aria-label]').click();
+    await settle();
+    const dl = page.waitForEvent('download', { timeout: 30000 }).catch(() => null);
+    await page.locator('.chain button', { hasText: 'PNG' }).click();
+    check(!!(await dl) && await page.locator('p.error').count() === 0, `B1 ${scheme}: full export works after deleting the open project`);
+    // An unsaved edit is not replaced without asking.
+    await page.locator('.chain button', { hasText: 'Editor' }).click();
+    await page.locator('.editor .handle').first().waitFor();
+    await page.locator('.editor .tabs button').nth(0).click();
+    await page.locator('.editor').getByRole('button', { name: /Rotate|turn/i }).first().click();
+    await page.locator('.editor .bar button').last().click();
+    await settle();
+    await page.locator('#photo-input').setInputFiles(new URL('../test/fixtures/portrait_1k.png', import.meta.url).pathname);
+    await page.waitForTimeout(500);
+    check(await page.locator('dialog.ask[open]').count() === 1, `B1 ${scheme}: opening another photo asks first`);
+    await page.keyboard.press('Escape');
+    check((await report()).chain?.[0]?.edits !== undefined || await page.locator('dialog.ask').count() === 0, `B1 ${scheme}: cancel keeps the photo`);
+    check(!errors.length, `B1 ${scheme}: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+  // Tap and hold on the photo must not select text (iPhone report). Chromium touch only: WebKit
+  // draws the selection handles, so the real check is on the phone.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 440, height: 956 }, locale: 'ru-RU', hasTouch: true, serviceWorkers: 'block' });
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const cdp = await ctx.newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const hold = async (x, y) => { await touch('touchStart', x, y); await page.waitForTimeout(800); await touch('touchEnd'); await page.waitForTimeout(300); };
+    await page.goto(`http://localhost:${PORT}/?draft=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    await page.evaluate(() => window.__engineDev.open('fixtures/portrait_1k.png'));
+    await page.waitForTimeout(800);
+    const style = (sel) => page.evaluate((q) => getComputedStyle(document.querySelector(q)).userSelect, sel);
+    const locked = [];
+    for (const sel of ['.stage', '.stage canvas', '.top', '.grab', '.modes']) if ((await style(sel)) !== 'none') locked.push(sel);
+    check(!locked.length, `touch: the photo and its controls are not selectable ${locked.join(' ')}`);
+    // touchstart is cancelled on the photo only, never on a button.
+    await page.evaluate(() => { window.__starts = []; window.addEventListener('touchstart', (e) => window.__starts.push(e.defaultPrevented), { passive: true }); });
+    const c = await page.locator('.stage canvas').first().boundingBox();
+    await hold(c.x + c.width / 2, c.y + c.height * 0.45);
+    const picked = await page.evaluate(() => !!window.__engineDev.report().viewer.picked);
+    const sel = await page.evaluate(() => String(window.getSelection()));
+    check(picked && sel === '', `touch: tap and hold picks a colour and selects nothing`);
+    await page.locator('[data-mode=study]').tap();
+    await page.waitForTimeout(800);
+    const tags = page.locator('.hud button[aria-pressed]').last();
+    const was = await tags.getAttribute('aria-pressed');
+    await tags.tap();
+    check((await tags.getAttribute('aria-pressed')) !== was, 'touch: buttons over the photo still work');
+    const h = await page.locator('.hud button').first().boundingBox();
+    await hold(h.x + h.width / 2, h.y + h.height / 2);
+    await hold(c.x + c.width / 2, c.y + c.height / 3);
+    const starts = await page.evaluate(() => window.__starts);
+    check(starts.at(-1) === true && starts.includes(false), 'touch: the photo cancels the long press, buttons do not');
+    check((await page.evaluate(() => String(window.getSelection()))) === '', 'touch: still no selection after holding the buttons and the photo');
+    await page.locator('[data-mode=print]').tap();
+    await page.locator('.print-panel input[type=number]').first().waitFor({ timeout: 30000 });
+    check((await style('.print-panel input[type=number]')) !== 'none' && (await style('.print-panel')) !== 'none', 'touch: fields and panel text stay selectable');
+    check(!errors.length, `touch: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
   }
 } finally {

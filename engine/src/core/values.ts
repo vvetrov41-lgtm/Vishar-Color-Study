@@ -9,6 +9,8 @@ import { histRange, type Scale } from './histogram';
  * 'even'        equal intervals over 0..255 (the original with Smart Grouping off).
  */
 export type ValuesMethod = 'kmeans' | 'kmeans-sqrt' | 'even';
+export type Paint = 'tone' | 'map';
+export type MapPreset = 'gray' | 'heat' | 'water' | 'earth';
 
 export interface ValuesParams {
   levels: number; // 2..20
@@ -20,6 +22,15 @@ export interface ValuesParams {
   showHue: boolean;
   /** Level to emphasise (tap on the image), −1 = none. */
   highlight: number;
+  /** Boundaries set by hand: levels−1 values in scale units, at least MIN_GAP apart. */
+  manual?: number[];
+  /** Missing = 'tone'. */
+  paint?: Paint;
+  mapPreset?: MapPreset;
+  /** Own colour of a level, #RRGGBB; null = from the preset. */
+  mapColors?: (string | null)[];
+  /** Own label of a level, up to 5 characters. */
+  tags?: (string | null)[];
 }
 
 export const DEFAULT_VALUES: ValuesParams = {
@@ -144,4 +155,55 @@ export function levelStats(hist: ArrayLike<number>, thresholds: number[], scale:
     share.push(total ? m[j] / total : 0);
   }
   return { gray, lstar, share };
+}
+
+/** A hand-set level is never narrower than this, in scale units. */
+export const MIN_GAP = 2;
+/** Range of a hand-set boundary: the outer levels keep at least 2 units too. */
+const FIRST = 1.5, LAST = 253.5;
+
+const clampLevels = (n: number) => Math.max(2, Math.min(20, Math.round(n)));
+
+/** levels−1 finite boundaries inside 0..255, increasing by at least MIN_GAP. */
+export function validManual(m: unknown, levels: number): m is number[] {
+  return Array.isArray(m) && m.length === clampLevels(levels) - 1 &&
+    m.every((t, i) => Number.isFinite(t) && t >= 0 && t <= 255 && (i === 0 || t - m[i - 1] >= MIN_GAP));
+}
+
+/** Every boundary on a half unit, order and gap restored. */
+function tidyThresholds(thr: ArrayLike<number>): number[] {
+  const t = Array.from(thr, (x) => Math.floor(x) + 0.5);
+  for (let i = 0; i < t.length; i++) t[i] = Math.max(t[i], i ? t[i - 1] + MIN_GAP : FIRST);
+  for (let i = t.length - 1; i >= 0; i--) t[i] = Math.min(t[i], i < t.length - 1 ? t[i + 1] - MIN_GAP : LAST);
+  return t;
+}
+
+/**
+ * Move boundary i towards v. Returns a new array: all boundaries on half units (the histogram
+ * is integer, so shares then match the pixel count), neighbours stay where they are.
+ */
+export function moveThreshold(thr: ArrayLike<number>, i: number, v: number): number[] {
+  const t = tidyThresholds(thr);
+  if (i >= 0 && i < t.length && Number.isFinite(v)) {
+    const lo = i ? t[i - 1] + MIN_GAP : FIRST, hi = i < t.length - 1 ? t[i + 1] - MIN_GAP : LAST;
+    t[i] = Math.max(lo, Math.min(hi, Math.floor(v) + 0.5));
+  }
+  return t;
+}
+
+/** Change the level count; what was set per level no longer fits and is dropped (one undo step). */
+export function setLevels(p: ValuesParams, levels: number): ValuesParams {
+  const k = clampLevels(levels);
+  if (k === p.levels) return p;
+  const { manual: _m, mapColors: _c, tags: _t, ...rest } = p;
+  return { ...rest, levels: k, highlight: -1 };
+}
+
+/** Change the tone scale; hand-set boundaries follow to the same neutral grey. */
+export function setScale(p: ValuesParams, scale: Scale): ValuesParams {
+  if (scale === p.scale) return p;
+  const { manual, ...rest } = p;
+  if (!validManual(manual, p.levels)) return { ...rest, scale };
+  const to = scale === 'luma' ? (t: number) => lstarToGray(t / 2.55) : (t: number) => grayToLstar(t) * 2.55;
+  return { ...rest, scale, manual: tidyThresholds(manual.map(to)) };
 }

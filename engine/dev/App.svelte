@@ -1,7 +1,7 @@
 <script lang="ts">
   // Vishar Color Study: the working prototype. The engine runs in a Worker; this page holds the
   // interface in three languages (RU/EN/ES). The stage diagnostics stay behind «Диагностика».
-  import { onMount } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { EngineClient } from '../src/client';
   import { labToSrgb } from '../src/core/color';
   import { colorInfo, compareColors, compareVerdict, deltaE2000, hex, valueOf10, type ColorInfo, type CompareVerdict } from '../src/core/colorinfo';
@@ -14,11 +14,21 @@
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
   import { alternatives, brandInkIds, evenTones, GREY_SERIES, INK_BRANDS, inkById, inkMixRecipes, nearestInks, type InkMix } from '../src/core/pigments';
   import { HINTS } from './hints';
+  import Editor from './Editor.svelte';
+  import Help from './Help.svelte';
+  import Print from './Print.svelte';
+  import TonePanel from './TonePanel.svelte';
+  import TagsLayer from './TagsLayer.svelte';
+  import { changeLevels, changeScale, loadScene, exportTaggedPng, type TagPin } from './tone';
+  import { DEFAULT_PRINT, normalizeView } from '../src/core/normalize';
+  import { basisOf, followEdits } from './print';
+  import { History } from './history';
+  import { editSummary, isIdentity, NO_EDITS, type PhotoEdits } from '../src/core/edit';
   // The author's profile, a small link under the title. Empty url hides it.
   const INSTAGRAM = { url: 'https://www.instagram.com/vladimir_vishar/', handle: '@vladimir_vishar' };
   import { i18n, LANGS, num, plural, setLang, t, type Key } from './i18n.svelte';
   import { DEFAULT_GRID, gridGeometry, type GridParams } from '../src/core/grid';
-  import { askPersist, deleteProject, exportProjectFile, getBlob, importProjectFile, listProjects, renameProject, saveProject, saveView, storageInfo, type ProjectMeta, type StorageInfo } from './projects';
+  import { askPersist, DRAFT, deleteProject, getProject, inMemory, exportProjectFile, getBlob, importProjectFile, listProjects, renameProject, saveProject, saveView, storageInfo, type ProjectMeta, type StorageInfo } from './projects';
   import type { FullExport, OpenResult, PaletteResult, ParityReport, PickResult, SvgExport, ViewResult } from '../src/types';
 
   const VERSION = __ENGINE_VERSION__;
@@ -43,6 +53,7 @@
   // Stage 3 targets: Clustering ≤ 1 s on the working copy, Graph ≤ 3 s with a progress indicator.
   const TARGET3 = { clusteringMs: 1000, graphMs: 3000, drawSliderMs: 50 };
   const TABS = [['original', 'tab.original'], ['palette', 'tab.palette'], ['values', 'tab.values'], ['notan', 'tab.notan'], ['temperature', 'tab.temperature'], ['highlight', 'tab.highlight'], ['simplify', 'tab.simplify'], ['drawing', 'tab.drawing'], ['tattoo', 'tab.tattoo']] as const satisfies ReadonlyArray<readonly [string, Key]>;
+  const FULL_VIEWS = ['original', 'values', 'notan', 'temperature', 'highlight'];
   const TOOLS: Array<[TattooTool, Key]> = [['design', 'tool.design'], ['contrast', 'tool.contrast'], ['pigments', 'tool.pigments'], ['lines', 'tool.lines'], ['distance', 'tool.distance'], ['spread', 'tool.spread'], ['skin', 'tool.skin']];
   const SKIN_NAMES = ['I', 'II', 'III', 'IV', 'V', 'VI'];
   const toneName = (k: number) => (k === OWN_TONE ? t('skin.ownTone') : t('skin.toneN', { n: SKIN_NAMES[k] }));
@@ -94,10 +105,7 @@
 
   // Opened from the home screen already: the install step has nothing to say.
   const installed = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  // First-run introduction: three short steps and, in the browser, how to install, shown once.
-  let intro = $state(params.get('intro') !== '0' && lsGet('vishar.intro') !== '1');
-  let introStep = $state(0);
-  function closeIntro() { intro = false; introStep = 0; lsSet('vishar.intro', '1'); }
+  let help = $state(false);
 
   // Drawing grid: on screen over the photo and, when asked, burnt into the exported PNG.
   type GridColor = 'white' | 'black' | 'accent';
@@ -123,7 +131,7 @@
   let slider = $state({ n: 0, max: 0, sum: 0, samples: [] as number[] });
   let stall = $state({ max: 0 });
   let parity: ParityReport | null = $state(null);
-  let lastBlob: { blob: Blob; label: string } | null = null;
+  let lastBlob: { blob: Blob; label: string; edits?: PhotoEdits } | null = null;
 
   // Stage 2: pipette, palette, colour card, compare, Highlight.
   let stageW = $state(0);
@@ -133,7 +141,7 @@
   // and pan. One finger keeps its usual job (pipette, level, tile), so a tap still picks.
   let full = $state(false);
   let zoom = $state({ s: 1, x: 0, y: 0 });
-  const ZOOM_MAX = 8;
+  const ZOOM_MAX = 12;
   const touches = new Map<number, { x: number; y: number }>();
   let gesture: { d: number; mx: number; my: number; z: { s: number; x: number; y: number } } | null = null;
   // The first finger of a pinch lands alone and already picks: the pinch puts the pick back.
@@ -160,6 +168,20 @@
     release();
     document.body.classList.toggle('noscroll', on);
   }
+  // A new stage size (panel height, rotation) keeps the picture within bounds.
+  // The point in the middle stays in the middle.
+  let stageWas: [number, number] = [0, 0];
+  $effect(() => {
+    const w = stageW, h = stageH;
+    untrack(() => {
+      const [pw, ph] = stageWas, z = zoom;
+      if (!w || !h) return;
+      stageWas = [w, h];
+      if (z.s === 1 || !pw) { zoom = clampZoom(z); return; }
+      const cx = (pw / 2 - z.x) / z.s / pw, cy = (ph / 2 - z.y) / z.s / ph;
+      zoom = clampZoom({ s: z.s, x: w / 2 - cx * w * z.s, y: h / 2 - cy * h * z.s });
+    });
+  });
   function stagePoint(e: PointerEvent | WheelEvent) {
     const r = box.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -179,14 +201,24 @@
       beforePick = null;
     }
   }
+  /**
+   * iOS reads a tap-and-hold on the photo as «select text» and marks the controls around it.
+   * Cancelling the touch stops that; pointer events still arrive. Buttons keep their click.
+   */
+  function noCallout(node: HTMLElement) {
+    const stop = (e: TouchEvent) => { if (!(e.target as Element).closest('button, input, [role=button]')) e.preventDefault(); };
+    node.addEventListener('touchstart', stop, { passive: false });
+    return { destroy: () => node.removeEventListener('touchstart', stop) };
+  }
   function stageDown(e: PointerEvent) {
-    if (!full) return;
+    // Buttons and tags over the photo keep their own pointer.
+    if (!opened || (e.target as Element).closest('input, .hud, .fsbar, .fsbtn, .wipe')) return;
     touches.set(e.pointerId, stagePoint(e));
     if (touches.size === 1) beforePick = { picked, current, target: vs.highlight.target, level: vs.values.highlight, skin: vs.tattoo.skin };
     if (touches.size === 2) gestureStart();
   }
   function stageMove(e: PointerEvent) {
-    if (!full || !touches.has(e.pointerId)) return;
+    if (!touches.has(e.pointerId)) return;
     touches.set(e.pointerId, stagePoint(e));
     if (!gesture || touches.size < 2) return;
     const [a, b] = [...touches.values()], g = gesture;
@@ -201,14 +233,16 @@
     if (touches.size === 0) consumed = false;
   }
   function stageWheel(e: WheelEvent) {
-    if (!full) return;
+    if (!opened) return;
     e.preventDefault();
     const p = stagePoint(e);
     zoomAt(Math.exp(-e.deltaY * 0.002), p.x, p.y);
   }
   function fullKey(e: KeyboardEvent) {
-    if (!full) return;
-    if (e.key === 'Escape') setFull(false);
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (shelf && e.key === 'Escape' && !ask) { shelf = false; return; }
+    if (!opened || help || ask || editing || (e.target as Element)?.closest?.('input, select, textarea, dialog')) return;
+    if (e.key === 'Escape' && full) setFull(false);
     else if (e.key === '+' || e.key === '=') zoomAt(1.5);
     else if (e.key === '-') zoomAt(1 / 1.5);
     else if (e.key === '0') zoom = { s: 1, x: 0, y: 0 };
@@ -216,6 +250,96 @@
   // Page section: a view of the engine, or the palette (shown over the original).
   type Section = (typeof TABS)[number][0];
   let section = $state<Section>('original');
+  // Five sections (B4). A mode shows its last used view; «Печать» prints the view on screen.
+  type Mode = 'photo' | 'study' | 'color' | 'tattoo' | 'print';
+  const MODES: Array<[Mode, Key, string]> = [
+    ['photo', 'mode.photo', 'M4 6h16v13H4z M4 16l5-5 4 4 3-3 4 4 M15.5 9.5h.01'],
+    ['study', 'mode.study', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 3v18 M12 8h7 M12 12h9 M12 16h7'],
+    ['color', 'mode.color', 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z'],
+    ['tattoo', 'mode.tattoo', 'M14 4l6 6-9 9-5 1 1-5z M12 6l6 6'],
+    ['print', 'mode.print', 'M7 9V3h10v6 M7 18H4v-8h16v8h-3 M7 14h10v7H7z'],
+  ];
+  const STUDY: Section[] = ['values', 'notan', 'temperature', 'simplify', 'drawing'];
+  const COLOR: Section[] = ['palette', 'highlight'];
+  let printing = $state(false);
+  const mode: Mode = $derived(printing ? 'print' : section === 'original' ? 'photo' : COLOR.includes(section) ? 'color' : section === 'tattoo' ? 'tattoo' : 'study');
+  let lastStudy: Section = 'values', lastColor: Section = 'palette';
+  $effect(() => { if (STUDY.includes(section)) lastStudy = section; else if (COLOR.includes(section)) lastColor = section; });
+  function goMode(m: Mode) {
+    printing = m === 'print';
+    hint = null;
+    setWipe(null);
+    if (m === 'print') { if (panel === 'min') panel = 'half'; return; }
+    openSection(m === 'photo' ? 'original' : m === 'study' ? lastStudy : m === 'color' ? lastColor : 'tattoo');
+  }
+  function goSection(v: Section) {
+    printing = false;
+    openSection(v);
+  }
+  const strip = $derived(mode === 'study' ? STUDY : mode === 'color' ? COLOR : []);
+  const tabKey = (v: Section) => TABS.find(([k]) => k === v)![1];
+
+  // Bottom panel: three heights (B4). Short screens start collapsed.
+  type Panel = 'min' | 'half' | 'full';
+  let panel = $state<Panel>(innerHeight < 700 && innerWidth < 700 ? 'min' : 'half');
+  let grabY: number | null = null;
+  function grabDown(e: PointerEvent) { grabY = e.clientY; (e.currentTarget as Element).setPointerCapture(e.pointerId); }
+  function grabUp(e: PointerEvent) {
+    if (grabY === null) return;
+    const d = e.clientY - grabY, order: Panel[] = ['min', 'half', 'full'], k = order.indexOf(panel);
+    grabY = null;
+    if (Math.abs(d) < 24) panel = order[(k + 1) % 3];
+    else panel = order[Math.min(2, Math.max(0, k + (d < 0 ? 1 : -1)))];
+  }
+  function grabKey(e: KeyboardEvent) {
+    const order: Panel[] = ['min', 'half', 'full'], k = order.indexOf(panel);
+    if (e.key === 'ArrowUp') panel = order[Math.min(2, k + 1)];
+    else if (e.key === 'ArrowDown') panel = order[Math.max(0, k - 1)];
+    else if (e.key === 'Enter' || e.key === ' ') panel = order[(k + 1) % 3];
+    else return;
+    e.preventDefault();
+  }
+  // Projects list: a layer over the whole screen.
+  let shelf = $state(false);
+
+  // Before/after wipe: left of the handle is the untouched photo. null = off.
+  let wipe = $state<number | null>(null);
+  function setWipe(x: number | null) {
+    wipe = x;
+    void engine?.setWipe(x);
+  }
+  const wipeLeft = $derived.by(() => {
+    if (wipe === null || !last) return 0;
+    // The handle stays reachable when its line is off screen.
+    return Math.min(stageW - 22, Math.max(22, (last.rect.x + wipe * last.rect.w) * stageW * zoom.s + zoom.x));
+  });
+  function wipeDrag(e: PointerEvent) {
+    if (!last || !(e.buttons || e.type === 'pointerdown')) return;
+    e.stopPropagation();
+    if (e.type === 'pointerdown') (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const r = box.getBoundingClientRect(), x = (e.clientX - r.left - zoom.x) / zoom.s / stageW;
+    setWipe(Math.min(1, Math.max(0, (x - last.rect.x) / last.rect.w)));
+  }
+  function wipeKey(e: KeyboardEvent) {
+    const d = e.key === 'ArrowLeft' ? -0.02 : e.key === 'ArrowRight' ? 0.02 : 0;
+    if (!d || wipe === null) return;
+    e.preventDefault();
+    setWipe(Math.min(1, Math.max(0, wipe + d)));
+  }
+  // Holding «Оригинал» shows the untouched photo until released.
+  let held: number | null | undefined;
+  function hold(on: boolean) {
+    if (on && held === undefined) { held = wipe; void engine?.setWipe(1); }
+    else if (!on && held !== undefined) { void engine?.setWipe(held); held = undefined; }
+  }
+
+  // Tone tags (T4-T7): hand-placed tags belong to the current working copy.
+  let pins = $state<TagPin[]>([]);
+  // The name of the picture itself; the step labels name the results taken into work.
+  let photoName = $state('');
+  let tagsOn = $state(true);
+  let photoGen = $state(0);
+
   // A tap on the photo: picks the level in Values, the target in Highlight, a colour elsewhere.
   // Only where a tap means something: a colour on the original or palette, the target in Highlight,
   // the level in Values, the pigment in Тату → Пигменты. Elsewhere a tap does nothing.
@@ -226,7 +350,42 @@
 
   // Work chain: the original, then each result taken into work. A result becomes the photo every
   // section works on (at working-copy resolution), so e.g. pigments follow a calibrated version.
-  let chain: Array<{ label: string; blob: Blob }> = $state([]);
+  let chain: Array<{ label: string; blob: Blob; edits?: PhotoEdits }> = $state([]);
+  // Editor (crop, turn, colour): edits belong to the photo at the top of the chain. A result
+  // taken into work already has them baked in, so its own edits start empty.
+  let editing = $state(false);
+  let editMsg = $state('');
+  const topEdits = $derived(chain[chain.length - 1]?.edits ?? NO_EDITS);
+  const editList = $derived(editSummary(chain[chain.length - 1]?.edits).map((k) => t(`edit.sum.${k}` as Key)).join(', '));
+
+  async function applyEdits(next: PhotoEdits) {
+    editing = false;
+    const top = chain[chain.length - 1];
+    if (!top || !engine) return;
+    const ed = isIdentity(next) ? undefined : next;
+    if (JSON.stringify(ed ?? null) === JSON.stringify(top.edits ?? null)) return;
+    const hadPalette = !!palette;
+    const was = $state.snapshot(top.edits ?? NO_EDITS) as PhotoEdits, width = vs.tattoo.widthCm * 10;
+    await openBlob(top.blob, top.label, true, ed, t('busy.edit'));
+    if (error) return;
+    chain = [...chain.slice(0, -1), { ...top, edits: ed }];
+    if (opened) {
+      const { width: w, height: h } = opened.info, print = $state.snapshot(vs.print) ?? DEFAULT_PRINT;
+      const next = followEdits({ ...print, basis: basisOf(was, w, h, width) }, ed ?? NO_EDITS, w, h, width);
+      if (next) { vs.print = next.settings; vs.tattoo.widthCm = Math.round(next.widthMm) / 10; }
+    }
+    // Everything tied to pixels of the old working copy is recomputed or dropped.
+    palette = null; markerCheck = null; current = null; picked = null; loupeAt = null;
+    vs.values.highlight = -1;
+    vs.tattoo.pigments.focus = -1;
+    zoom = { s: 1, x: 0, y: 0 };
+    editMsg = ed ? t('edit.applied', { list: editSummary(ed).map((k) => t(`edit.sum.${k}` as Key)).join(', ') }) : '';
+    if (hadPalette) {
+      await runPalette();
+      editMsg = [editMsg, t('edit.markers')].filter(Boolean).join(' · ');
+    }
+    void saveChain();
+  }
 
   /** Step names are stored as keys (`notan`, `tattoo:skin`) and shown in the current language. */
   function stepName(): string {
@@ -247,6 +406,11 @@
   /** Takes what is on screen into work and goes back to «Оригинал» showing it. */
   async function commit() {
     if (!engine || !opened) return;
+    const full = opened.edited ?? opened.info, work = opened.work;
+    if (work.width < full.width || work.height < full.height) {
+      const text = t('ask.commitSize', { w: work.width, h: work.height, fw: full.width, fh: full.height });
+      if ((await question({ text, ok: t('chain.commit') })) !== 'ok') return;
+    }
     try {
       busy = t('busy.commit');
       const blob = await engine.exportWork(), name = stepName();
@@ -267,8 +431,9 @@
   async function stepBack(toStart = false) {
     if (chain.length < 2) return;
     const next = toStart ? chain.slice(0, 1) : chain.slice(0, -1), top = next[next.length - 1];
-    await openBlob(top.blob, top.label, true);
+    await openBlob(top.blob, top.label, true, top.edits);
     chain = next;
+    editMsg = '';
     palette = null; current = null; picked = null;
     void saveChain();
   }
@@ -287,8 +452,15 @@
   let projectMsg = $state('');
   let loadingProject = false;
 
-  const thumbs = new WeakMap<Blob, string>();
-  const thumbUrl = (b: Blob) => { let u = thumbs.get(b); if (!u) thumbs.set(b, (u = URL.createObjectURL(b))); return u; };
+  const thumbs = new Map<string, { at: number; url: string }>();
+  function thumbUrl(p: ProjectMeta) {
+    const old = thumbs.get(p.id);
+    if (old?.at === p.updated) return old.url;
+    if (old) URL.revokeObjectURL(old.url);
+    const url = URL.createObjectURL(p.thumb!);
+    thumbs.set(p.id, { at: p.updated, url });
+    return url;
+  }
   const stepsWord = (n: number) => plural(n, 'steps');
 
   async function refreshProjects() {
@@ -300,27 +472,40 @@
     }
   }
 
+  /**
+   * The chain for saving. Not $state.snapshot: it structured-clones each Blob into a new object,
+   * so the store no longer recognised saved images and rewrote (and deleted) them on every save.
+   */
+  function plainChain() {
+    return chain.map((c) => ({ label: c.label, blob: c.blob, edits: c.edits ? ($state.snapshot(c.edits) as PhotoEdits) : undefined }));
+  }
+
   async function saveChain() {
     if (!project || !chain.length) return;
-    const m = await saveProject({ id: project.id, name: project.name, chain: $state.snapshot(chain) as typeof chain, view: $state.snapshot(vs) });
-    project = { id: m.id, name: m.name };
+    const id = project.id, name = project.name, steps = plainChain(), view = $state.snapshot(vs), extra = extraState();
+    await queued(async () => { await saveProject({ id, name, chain: steps, view, extra }); });
     await refreshProjects();
   }
 
   async function newProject() {
     if (!opened || !chain.length) return;
     busy = t('busy.saveProject');
+    saving = true;
+    clearTimeout(viewTimer);
     try {
       // Asked once, on the first save: without it Safari may clear the data after 7 days unused.
       if (storage && !storage.persisted) await askPersist();
-      const name = opened.label.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '') || t('proj.defaultName');
-      const m = await saveProject({ name, chain: $state.snapshot(chain) as typeof chain, view: $state.snapshot(vs) });
+      const name = photoName.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '') || t('proj.defaultName');
+      const m = await saveProject({ name, chain: plainChain(), view: $state.snapshot(vs), extra: extraState() });
+      lsSet(LAST_KEY, m.id);
+      await forgetDraft();
       project = { id: m.id, name: m.name };
       projectMsg = t('proj.saved', { name: m.name });
       await refreshProjects();
     } catch (e) {
       projectMsg = t('proj.saveFailed', { e: errText(e) });
     } finally {
+      saving = false;
       busy = '';
     }
   }
@@ -328,16 +513,26 @@
   async function openProject(p: ProjectMeta) {
     busy = t('busy.openProject', { name: p.name });
     try {
-      const steps = await Promise.all(p.steps.map(async (s) => ({ label: s.label, blob: await getBlob(s.key) })));
+      const steps = await Promise.all(p.steps.map(async (s) => ({ label: s.label, blob: await getBlob(s.key), edits: s.edits })));
       if (!steps.length) throw new Error('в проекте нет фото');
       loadingProject = true;
+      // Undo and autosave may delete stored files: the chain keeps its images in memory.
+      for (const s of steps) s.blob = await inMemory(s.blob);
       const top = steps[steps.length - 1];
-      await openBlob(top.blob, top.label);
-      Object.assign(vs, JSON.parse(JSON.stringify(p.view)) as ViewState);
+      await openBlob(top.blob, top.label, false, top.edits);
+      const view = normalizeView(p.view);
+      Object.assign(vs, view);
+      vs.print = view.print;
       section = (TABS.some(([k]) => k === vs.view) ? vs.view : 'original') as Section;
       chain = steps;
-      project = { id: p.id, name: p.name };
+      project = p.id === DRAFT ? null : { id: p.id, name: p.name };
+      if (project) { photoName = p.name; await forgetDraft(); }
+      else photoName = p.name || photoName;
+      lsSet(LAST_KEY, project?.id ?? null);
       await apply();
+      await restoreExtra(p.extra);
+      history.clear();
+      shelf = false;
       projectMsg = '';
     } catch (e) {
       projectMsg = t('proj.openFailed', { e: errText(e) });
@@ -348,9 +543,21 @@
   }
 
   async function removeProject(p: ProjectMeta) {
-    if (!confirm(t('proj.confirmDelete', { name: p.name }))) return;
-    await deleteProject(p.id);
-    if (project?.id === p.id) project = null;
+    if ((await question({ text: t('proj.confirmDelete', { name: p.name }), ok: t('proj.delete'), danger: true })) !== 'ok') return;
+    if (project?.id === p.id) {
+      // The images may be backed by files about to be deleted: read them into memory first.
+      busy = t('busy.saveProject');
+      try {
+        project = null;
+        chain = await Promise.all(chain.map(async (c) => ({ ...c, blob: new Blob([await c.blob.arrayBuffer()], { type: c.blob.type }) })));
+        const top = chain[chain.length - 1];
+        if (top) await openBlob(top.blob, top.label, true, top.edits ? ($state.snapshot(top.edits) as PhotoEdits) : undefined);
+      } finally {
+        busy = '';
+      }
+    }
+    if (lsGet(LAST_KEY) === p.id) lsSet(LAST_KEY, null);
+    await queued(() => deleteProject(p.id));
     await refreshProjects();
   }
 
@@ -372,20 +579,157 @@
     try {
       const m = await importProjectFile(f);
       await refreshProjects();
-      await openProject(m);
+      if (await mayReplace()) await openProject(m);
     } catch (err) {
       projectMsg = t('proj.importFailed', { e: errText(err) });
     }
   }
 
-  // View settings autosave, a moment after the last change.
+  // Palette settings and the A/B colours travel with a project and the draft.
+  function extraState() {
+    return { palette: palette ? $state.snapshot(pparams) : null, a: compareA?.codes.HEX ?? null, b: compareB?.codes.HEX ?? null, pins: $state.snapshot(pins) };
+  }
+  async function restoreExtra(raw: unknown) {
+    const x = (raw ?? {}) as { palette?: Record<string, unknown> | null; a?: unknown; b?: unknown; pins?: unknown };
+    const unit = (v: unknown) => typeof v === 'number' && v >= 0 && v < 1;
+    pins = (Array.isArray(x.pins) ? (x.pins as TagPin[]) : []).filter((p) => p && unit(p.u) && unit(p.v) && unit(p.fu) && unit(p.fv)).slice(0, 100).map(({ u, v, fu, fv }) => ({ u, v, fu, fv }));
+    const info = (h: unknown) => (typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h)
+      ? colorInfo([1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)) as [number, number, number]) : null);
+    compareA = info(x.a);
+    compareB = info(x.b);
+    if (x.palette) {
+      const p = { ...DEFAULT_PALETTE };
+      for (const k of ['dominant', 'range', 'accents', 'mergeDE'] as const) {
+        const v = x.palette[k];
+        if (typeof v === 'number' && v >= 0 && v <= 20) p[k] = v;
+      }
+      pparams = p;
+      await runPalette();
+    }
+  }
+
+  // Autosave (B6), a moment after the last change: into the open project, else into the draft.
   let viewTimer: ReturnType<typeof setTimeout> | undefined;
-  $effect(() => {
-    const v = $state.snapshot(vs), id = project?.id;
-    if (!id) return;
+  const LAST_KEY = 'vishar.lastProject';
+  let writes: Promise<void> = Promise.resolve();
+  let saving = false;
+  let draftFailed = $state(false);
+  /** One write to the device at a time, in order; a failure shows «not saved». */
+  function queued(fn: () => Promise<unknown>): Promise<void> {
+    return (writes = writes.then(fn).then(() => { draftFailed = false; }, () => { draftFailed = true; }));
+  }
+  const forgetDraft = () => queued(() => deleteProject(DRAFT));
+  function saveNow() {
     clearTimeout(viewTimer);
-    viewTimer = setTimeout(() => void saveView(id, v), 800);
+    if (!chain.length || loadingProject || saving) return;
+    const view = $state.snapshot(vs), extra = extraState(), id = project?.id;
+    if (id) { void queued(() => saveView(id, view, extra)); return; }
+    const steps = plainChain(), name = photoName;
+    void queued(() => saveProject({ id: DRAFT, name, chain: steps, view, extra }));
+  }
+  $effect(() => {
+    $state.snapshot(vs);
+    void [project?.id, chain, palette, compareA, compareB, pins];
+    clearTimeout(viewTimer);
+    viewTimer = setTimeout(() => untrack(saveNow), 600);
   });
+  async function restoreDraft() {
+    if (params.get('draft') === '0') return;
+    const d = await getProject(DRAFT).catch(() => undefined);
+    const last = lsGet(LAST_KEY);
+    const p = d ?? (last ? await getProject(last).catch(() => undefined) : undefined);
+    if (p && !opened && !busy) await openProject(p);
+  }
+
+  // Undo and redo (B6): view settings and the work chain.
+  type Snap = { view: string; chain: typeof chain; section: Section; pins: TagPin[] };
+  const history = new History<Snap>();
+  let histFlags = $state({ undo: false, redo: false });
+  let travelling = false;
+  let histTimer: ReturnType<typeof setTimeout> | undefined;
+  const chainKey = (c: typeof chain) => c.map((x) => `${x.label}:${x.blob.size}:${JSON.stringify(x.edits ?? null)}`).join('|');
+  const flags = () => (histFlags = { undo: history.canUndo, redo: history.canRedo });
+  function record() {
+    clearTimeout(histTimer);
+    if (!chain.length || travelling || loadingProject || busy) return;
+    const view = JSON.stringify(vs);
+    const tags = $state.snapshot(pins) as TagPin[];
+    // The print basis is bookkeeping the print screen adds on its own: not a change to undo.
+    const key = JSON.stringify({ ...vs, print: { ...DEFAULT_PRINT, ...vs.print, basis: undefined } });
+    history.push(`${key}|${section}|${chainKey(chain)}|${JSON.stringify(tags)}`, { view, chain: [...chain], section, pins: tags });
+    flags();
+  }
+  $effect(() => {
+    JSON.stringify(vs);
+    void [chain, section, busy, pins];
+    clearTimeout(histTimer);
+    histTimer = setTimeout(() => untrack(record), 400);
+  });
+  async function travel(redo = false) {
+    if (travelling || busy) return;
+    record();
+    const to = redo ? history.redo() : history.undo();
+    flags();
+    if (!to) return;
+    travelling = true;
+    try {
+      const view = JSON.parse(to.view) as ViewState;
+      if (chainKey(to.chain) !== chainKey(chain)) {
+        const top = to.chain[to.chain.length - 1];
+        await openBlob(top.blob, top.label, true, top.edits);
+        chain = to.chain;
+        palette = null; current = null; picked = null;
+        void saveChain();
+      }
+      Object.assign(vs, view);
+      vs.print = view.print;
+      for (const k of ['manual', 'tags', 'mapColors'] as const) if (!(k in view.values)) delete vs.values[k];
+      pins = to.pins;
+      section = to.section;
+      await tick();
+      await apply();
+    } finally {
+      travelling = false;
+    }
+  }
+
+  // Live previews for the view strip (B5), a moment after the last change.
+  let thumbs2 = $state<Record<string, ImageBitmap>>({});
+  let thumbTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const view = $state.snapshot(vs) as ViewState, views = [...strip].filter((v) => v !== 'palette') as ViewState['view'][];
+    const gen = photoGen;
+    clearTimeout(thumbTimer);
+    if (!engine || !gen || !views.length) return;
+    thumbTimer = setTimeout(() => {
+      void engine!.thumbnails(view, views).then((list) => {
+        const next = { ...untrack(() => thumbs2) };
+        for (const x of list) { next[x.view]?.close(); next[x.view] = x.bitmap; }
+        thumbs2 = next;
+      }).catch(() => {});
+    }, 500);
+  });
+  function drawThumb(c: HTMLCanvasElement, b: ImageBitmap | undefined) {
+    const draw = (bm: ImageBitmap | undefined) => {
+      if (!bm || !bm.width) return;
+      c.width = bm.width; c.height = bm.height;
+      c.getContext('2d')!.drawImage(bm, 0, 0);
+    };
+    draw(b);
+    return { update: draw };
+  }
+
+  // Print (B8-B11): the sheet component takes the view on screen.
+  const printKey = $derived(`${photoGen}|${JSON.stringify({ ...vs, print: undefined })}|${grid.on && grid.inExport ? JSON.stringify(grid) : ''}`);
+  const cpuView = $derived(!FULL_VIEWS.includes(vs.view));
+  const printPreview = () => engine!.exportWork(exportGrid());
+  async function printFull() {
+    if (cpuView) return engine!.exportWork(exportGrid());
+    const g = exportGrid();
+    try { return (await engine!.exportFull({ grid: g })).blob; }
+    catch { return (await engine!.exportFull({ tile: 1024, grid: g })).blob; }
+    finally { progress = 0; }
+  }
 
   // Network audit (stage 5 target): photos are opened from local files and never sent anywhere.
   let net = $state<{ total: number; external: string[]; bodies: number; images: string[] } | null>(null);
@@ -550,19 +894,24 @@
   }
 
   function bgColor(): [number, number, number] {
-    return matchMedia('(prefers-color-scheme: dark)').matches ? [28, 28, 31] : [236, 236, 232];
+    return matchMedia('(prefers-color-scheme: dark)').matches ? [28, 28, 28] : [204, 204, 204];
   }
 
   onMount(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') saveNow(); };
+    document.addEventListener('visibilitychange', onHide);
     void refreshProjects();
     jank();
     EngineClient.create(canvas).then((c) => {
       engine = c;
       const ro = new ResizeObserver(() => {
         const r = box.getBoundingClientRect();
-        void c.resize(r.width, r.height, devicePixelRatio, bgColor());
+        // Hidden while «Печать» shows its own picture.
+        if (!r.width || !r.height) return;
+        void c.resize(r.width, r.height, devicePixelRatio, bgColor()).then(() => apply());
       });
       ro.observe(box);
+      void restoreDraft();
       void c.onProgress((share) => { progress = share < 1 ? share : 0; progressEvents++; });
       // Hooks for scripts/gpu-parity.mjs (headless Chromium).
       Object.assign(window, {
@@ -577,7 +926,7 @@
           svg: async () => { const s = await engine!.exportSvg(); return { loops: s.loops, points: s.points, ms: s.ms, bytes: s.svg.length, head: s.svg.slice(0, 200) }; },
           report,
           lang: (l: 'ru' | 'en' | 'es') => setLang(l),
-          intro: (on: boolean) => { if (on) { intro = true; introStep = 0; } else closeIntro(); },
+          help: (on: boolean) => { help = on; },
           grid: (patch: Partial<GridUi>) => { Object.assign(grid, patch); return $state.snapshot(grid); },
           projects: {
             save: async () => { await newProject(); return { project: $state.snapshot(project), msg: projectMsg }; },
@@ -590,6 +939,10 @@
           },
           full: async (opts?: { tile?: number; budgetMB?: number; grid?: boolean }) => { const r = await engine!.exportFull({ ...opts, grid: opts?.grid ? exportGrid() : null }); return { ...r, blob: undefined, bytes: Array.from(new Uint8Array(await r.blob.arrayBuffer())) }; },
           work: async (withGrid = false) => Array.from(new Uint8Array(await (await engine!.exportWork(withGrid ? exportGrid() : null)).arrayBuffer())),
+          edit: async (e: Partial<PhotoEdits> | null) => {
+            await applyEdits(e ? { ...NO_EDITS, ...e } : { ...NO_EDITS });
+            return { work: last?.work, edited: opened?.edited, chain: $state.snapshot(chain).map((c) => ({ label: c.label, edits: c.edits ?? null })), msg: editMsg, error };
+          },
           sw: () => $state.snapshot(swInfo),
           net: () => { auditNetwork(); return $state.snapshot(net); },
         },
@@ -598,26 +951,44 @@
   });
 
   /** keep: re-open of the same photo after the selftest, measurements made on it stay. */
-  async function openBlob(blob: Blob, label: string, keep = false) {
+  async function openBlob(blob: Blob, label: string, keep = false, edits?: PhotoEdits, busyText?: string) {
     if (!engine) return;
     error = '';
-    busy = t('busy.opening', { name: label });
-    lastBlob = { blob, label };
-    if (!keep) vs.tattoo.tool = 'design';
-    if (!keep && !loadingProject) project = null;
+    busy = busyText ?? t('busy.opening', { name: label });
+    lastBlob = { blob, label, edits };
     stall.max = 0;
     const t0 = performance.now();
     try {
-      const r = await engine.open(blob);
+      const r = await engine.open(blob, { edits: edits ? $state.snapshot(edits) as PhotoEdits : null });
+      if (!keep) { editMsg = ''; vs.tattoo.tool = 'design'; }
+      if (!keep && !loadingProject) {
+        project = null;
+        lsSet(LAST_KEY, null);
+        photoName = label;
+        // A new photo starts on «Оригинал»; settings tied to the previous picture go back to defaults.
+        section = 'original';
+        vs.view = 'original';
+        vs.values.highlight = -1;
+        delete vs.values.manual; delete vs.values.tags; delete vs.values.mapColors;
+        vs.tattoo.widthCm = DEFAULT_VIEW.tattoo.widthCm;
+        vs.print = undefined;
+        current = null; loupeAt = null; hint = null;
+      }
       const v = await engine.setView($state.snapshot(vs));
       // Let the timer catch up so a stall during decode is counted.
       await new Promise((res) => setTimeout(res, 50));
       opened = { ...r, label, bytes: blob.size, firstFrameMs: Math.round(performance.now() - t0), stallMs: stall.max };
       last = v;
+      photoGen++;
+      pins = [];
+      wipe = null; held = undefined;
+      zoom = { s: 1, x: 0, y: 0 };
       logCompute(v);
       drawHist();
       if (keep) return;
       chain = [{ label: 'original', blob }];
+      printing = false;
+      history.clear();
       slider = { n: 0, max: 0, sum: 0, samples: [] };
       hlSlider = { n: 0, max: 0, samples: [] };
       palette = null;
@@ -646,7 +1017,40 @@
     computeLog[key] = { ms: r.timings.computeMs, algoMs: r.stats.simplify?.ms.total, work: `${r.work.width}×${r.work.height}`, regions: r.stats.simplify?.regions, colors: r.stats.simplify?.colors };
   }
 
+  // One dialog for every question; Esc and the backdrop answer «cancel», focus returns to where it was.
+  type Answer = 'cancel' | 'ok' | 'alt';
+  let ask = $state<{ text: string; ok: string; alt?: string; danger?: boolean } | null>(null);
+  let askBox = $state<HTMLDialogElement>();
+  let answer: ((a: Answer) => void) | null = null, askFocus: HTMLElement | null = null;
+  async function question(q: NonNullable<typeof ask>): Promise<Answer> {
+    answer?.('cancel');
+    askFocus = document.activeElement as HTMLElement | null;
+    ask = q;
+    await tick();
+    askBox?.showModal();
+    return new Promise((res) => (answer = res));
+  }
+  function reply(a: Answer) {
+    const done = answer;
+    answer = null;
+    askBox?.close();
+    ask = null;
+    askFocus?.focus();
+    done?.(a);
+  }
+
+  /** Steps or edits that exist only in memory are not replaced without asking. */
+  async function mayReplace(): Promise<boolean> {
+    if (project || !(chain.length > 1 || chain[0]?.edits)) return true;
+    const a = await question({ text: t('ask.replace'), ok: t('ask.saveOpen'), alt: t('ask.discard') });
+    if (a === 'cancel') return false;
+    if (a === 'ok') { await newProject(); return !!project; }
+    await forgetDraft();
+    return true;
+  }
+
   async function openSample(url: string, label: string) {
+    if (!(await mayReplace())) return;
     busy = t('busy.loading', { name: label });
     try {
       const res = await fetch(url);
@@ -660,7 +1064,7 @@
 
   function onFile(e: Event) {
     const input = e.target as HTMLInputElement, f = input.files?.[0];
-    if (f) void openBlob(f, f.name);
+    if (f) void mayReplace().then((yes) => { if (yes) return openBlob(f, f.name); });
     // The same file again must still fire «change».
     input.value = '';
   }
@@ -725,7 +1129,9 @@
   }
 
   function compat() {
-    vs.values = { ...vs.values, scale: 'luma', method: 'kmeans', levels: 9, brightness: 0 };
+    changeScale(vs.values, 'luma');
+    changeLevels(vs.values, 9);
+    vs.values = { ...vs.values, method: 'kmeans', brightness: 0 };
   }
 
   async function tap(e: PointerEvent) {
@@ -900,7 +1306,7 @@
       parity = await engine.selftest(FIXTURES);
       opened = null;
       last = null;
-      if (lastBlob) await openBlob(lastBlob.blob, lastBlob.label, true);
+      if (lastBlob) await openBlob(lastBlob.blob, lastBlob.label, true, lastBlob.edits);
       // The first-open timings belong to the original open, not the re-open after the test.
       const now = opened as typeof before;
       if (now && before) opened = { ...now, firstFrameMs: before.firstFrameMs, stallMs: before.stallMs };
@@ -1036,7 +1442,6 @@
   // Export of the current view: GPU views at the source's full size (tiled), the rest at work size.
   let fullInfo = $state('');
   let fullLog = $state<FullExport | null>(null);
-  const FULL_VIEWS = ['original', 'values', 'notan', 'temperature', 'highlight'];
   async function exportView() {
     if (!engine || !opened) return;
     error = ''; fullInfo = '';
@@ -1075,6 +1480,19 @@
     }
   }
 
+  /** The Values view with its tags drawn in (T6). */
+  async function exportTagged() {
+    if (!engine || !opened) return;
+    busy = t('busy.png');
+    try {
+      await shareFile(await exportTaggedPng(await engine.exportWork(exportGrid()), engine, $state.snapshot(vs.values), { pins: $state.snapshot(pins), lang: i18n.lang }), 'vishar-values-tags.png');
+    } catch (e) {
+      error = errText(e);
+    } finally {
+      busy = '';
+    }
+  }
+
   async function exportPng() {
     if (!engine) return;
     const blob = await engine.exportWork();
@@ -1107,7 +1525,7 @@
 
 <svelte:window onkeydown={fullKey} />
 
-<main>
+<main class="app p-{panel}" class:empty={!opened} class:printing>
   <header class="top">
     <div class="brand">
       <img src="icon-192.png" alt="" width="28" height="28" />
@@ -1116,69 +1534,16 @@
         {#if INSTAGRAM.url}<a class="social" href={INSTAGRAM.url} target="_blank" rel="noopener noreferrer">{INSTAGRAM.handle}</a>{/if}
       </div>
     </div>
-    <div class="seg lang" role="group" aria-label={t('lang.label')}>
-      {#each LANGS as [l, name, short]}
-        <button class:active={i18n.lang === l} aria-pressed={i18n.lang === l} title={name} lang={l} onclick={() => setLang(l)}>{short}</button>
-      {/each}
-    </div>
-    <button class="round" onclick={() => { intro = true; introStep = 0; }} aria-label={t('intro.open')}>?</button>
+    {#if opened}
+      <button class="icon" onclick={() => travel()} disabled={!histFlags.undo || !!busy} aria-label={t('top.undo')} title={t('top.undo')}>↶</button>
+      <button class="icon" onclick={() => travel(true)} disabled={!histFlags.redo || !!busy} aria-label={t('top.redo')} title={t('top.redo')}>↷</button>
+    {/if}
+    <button class="icon wide" onclick={() => { shelf = true; void refreshProjects(); }}>{t('proj.title')}</button>
+    <button class="icon" onclick={() => (help = true)} aria-label={t('intro.open')} title={t('intro.open')}>?</button>
   </header>
 
-  {#if !opened}
-    <section class="card start">
-      <h2>{t('start.title')}</h2>
-      <p class="muted">{t('start.lead')}</p>
-      <div class="row">
-        <label class="btn primary" for="photo-input">{t('start.open')}</label>
-        <label class="btn" for="camera-input">{t('start.camera')}</label>
-      </div>
-      <p class="muted">{t('start.private')}</p>
-      <p class="label">{t('start.samples')}</p>
-      <div class="chips">
-        {#each SAMPLES as [key, url]}
-          <button class="chip" onclick={() => openSample(url, t(key))} disabled={!engine || !!busy}>{t(key)}</button>
-        {/each}
-        {#if debug}
-          {#each BIG_SAMPLES as [label, url]}
-            <button class="chip" onclick={() => openSample(url, label)} disabled={!engine || !!busy}>{label}</button>
-          {/each}
-        {/if}
-      </div>
-    </section>
-  {:else}
-    <div class="openbar">
-      <span class="muted name">{project ? project.name : opened.label}</span>
-      <label class="btn small" for="photo-input">{t('start.newPhoto')}</label>
-      <label class="btn small" for="camera-input" aria-label={t('start.camera')}>📷</label>
-    </div>
-  {/if}
-
-  <details class="card">
-    <summary>{t('proj.title')}{project ? `: ${project.name}` : ''} {@render i('projects')}</summary>
-    {#if project}
-      <label class="row"><span>{t('proj.name')}</span><input type="text" value={project.name} onchange={(e) => renameCurrent((e.currentTarget as HTMLInputElement).value)} /></label>
-      <p class="muted">{t('proj.autosave')}</p>
-    {:else}
-      <div class="row"><button class="primary" onclick={newProject} disabled={!opened || !!busy}>{t('proj.save')}</button></div>
-      {#if !opened}<p class="muted">{t('proj.openFirst')}</p>{/if}
-    {/if}
-    {#if projectMsg}<p class="muted">{projectMsg}</p>{/if}
-    {#each projects as p (p.id)}
-      <div class="project" class:on={project?.id === p.id}>
-        {#if p.thumb}<img src={thumbUrl(p.thumb)} alt="" />{:else}<span class="nothumb"></span>{/if}
-        <button class="inkrow" onclick={() => openProject(p)} disabled={!!busy}><span>{p.name} <span class="muted">· {p.steps.length} {stepsWord(p.steps.length)} · {num(p.bytes / 1048576)} {t('unit.mb')} · {new Date(p.updated).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></span></button>
-        <button class="alt" onclick={() => shareProject(p)} aria-label={t('proj.file')} title={t('proj.file')}>⤓</button>
-        <button class="alt" onclick={() => removeProject(p)} aria-label={t('proj.delete')} title={t('proj.delete')}>✕</button>
-      </div>
-    {/each}
-    <label class="file">{t('proj.openFile')} <input type="file" accept=".vishar,application/octet-stream" onchange={onProjectFile} /></label>
-    {#if storage}
-      <p class="muted">{t('proj.storage', { kind: storage.kind === 'opfs' ? 'OPFS' : 'IndexedDB', used: storage.usage != null ? num(storage.usage / 1048576) : '?', quota: storage.quota != null ? Math.round(storage.quota / 1048576) : '?' })} · {storage.persisted ? t('proj.persisted') : t('proj.notPersisted')}</p>
-    {/if}
-  </details>
-
-  <div class="pinned">
-  <div class="stage" class:full bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH}
+  <div class="stagebox">
+  <div class="stage" class:full class:off={printing} bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} use:noCallout
     onpointerdowncapture={stageDown} onpointermovecapture={stageMove} onpointerupcapture={stageUp} onpointercancelcapture={stageUp} onwheel={stageWheel}>
     <div class="zoom" style:transform={zoom.s === 1 ? undefined : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`}>
     <canvas bind:this={canvas} onpointerdown={tap} onpointermove={move} onpointerup={release} onpointercancel={release}
@@ -1209,6 +1574,24 @@
         <span style="background: {picked.info.codes.HEX}"></span>
       </div>
     {/if}
+    {#if last && opened}
+      <TagsLayer engine={engine!} values={vs.values} viewKey={`${photoGen}|${vs.smoothing}`} rect={last.rect} {stageW} {stageH} {zoom} visible={tagsOn && section === 'values' && !printing} top={full ? 56 : 0} bind:pins />
+    {/if}
+    {#if wipe !== null}
+      <div class="wipe" style="left: {wipeLeft}px" role="slider" tabindex="0" aria-label={t('wipe.handle')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(wipe * 100)}
+        onpointerdown={wipeDrag} onpointermove={wipeDrag} onkeydown={wipeKey}><span aria-hidden="true">⇆</span></div>
+    {/if}
+    {#if opened && !printing}
+      <div class="hud">
+        {#if section !== 'original' && section !== 'palette'}
+          <button onpointerdown={() => hold(true)} onpointerup={() => hold(false)} onpointercancel={() => hold(false)} onpointerleave={() => hold(false)}
+            onkeydown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); hold(true); } }} onkeyup={() => hold(false)} oncontextmenu={(e) => e.preventDefault()}>{t('hud.hold')}</button>
+          <button aria-pressed={wipe !== null} onclick={() => setWipe(wipe === null ? 0.5 : null)}>{t('hud.wipe')}</button>
+          {#if section === 'values'}<button aria-pressed={tagsOn} onclick={() => (tagsOn = !tagsOn)}>{t('hud.tags')}</button>{/if}
+        {/if}
+        {#if zoom.s > 1.01 && !full}<button onclick={() => (zoom = { s: 1, x: 0, y: 0 })}>{t('stage.zoomFit')} · {num(zoom.s, 1)}×</button>{/if}
+      </div>
+    {/if}
     {#if opened && !full}
       <button class="fsbtn" onclick={() => setFull(true)} aria-label={t('stage.fullscreen')} title={t('stage.fullscreen')}>⛶</button>
     {/if}
@@ -1227,29 +1610,77 @@
     {#if busy}<p class="hint" role="status">{busy}</p>{/if}
     {#if progress > 0}<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress * 100)}><span style="width: {Math.round(progress * 100)}%"></span></div>{/if}
   </div>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<p class="error floating" role="alert">{error}</p>{/if}
+  </div>
 
-  {#if opened}
-    <div class="chain">
+  {#if opened && printing}
+    <Print preview={printPreview} full={printFull} widthCm={vs.tattoo.widthCm} onwidth={(cm) => (vs.tattoo.widthCm = cm)} edits={topEdits}
+      sourceW={opened.info.width} sourceH={opened.info.height} viewKey={printKey} settings={vs.print} onsettings={(v) => (vs.print = v)} save={shareFile}
+      fullWidth={cpuView ? last?.work?.width : undefined}
+      tagScene={vs.view === 'values' && engine ? () => loadScene(engine!, $state.snapshot(vs.values), { lang: i18n.lang, pins: $state.snapshot(pins) }) : undefined} />
+  {:else}
+    {#if strip.length}
+      <nav class="strip" aria-label={t('tabs.label')}>
+        {#each strip as v}
+          <button data-section={v} class:on={section === v} aria-current={section === v ? 'page' : undefined} onclick={() => goSection(v)}>
+            {#if v !== 'palette' && thumbs2[v]}<canvas use:drawThumb={thumbs2[v]} aria-hidden="true"></canvas>{/if}
+            {t(tabKey(v))}
+          </button>
+        {/each}
+      </nav>
+    {/if}
+    <div class="panel">
+      {#if opened}
+        <button class="grab" aria-label={t('panel.size')} aria-expanded={panel !== 'min'} onpointerdown={grabDown} onpointerup={grabUp} onpointercancel={() => (grabY = null)} onkeydown={grabKey}>
+          <b>{t(tabKey(section))}</b>
+          <span>{section === 'values' ? `${vs.values.levels} · ${vs.values.scale === 'lstar' ? 'L*' : 'luma'}` : section === 'original' ? photoName : ''}{draftFailed ? ` · ${t('draft.failed')}` : ''}</span>
+          <i aria-hidden="true">{panel === 'full' ? '▾' : '▴'}</i>
+        </button>
+      {/if}
+      <div class="body">
+        {#if !opened}
+    <section class="card start">
+      <h2>{t('start.title')}</h2>
+      <p class="muted">{t('start.lead')}</p>
+      <div class="row">
+        <label class="btn primary" for="photo-input">{t('start.open')}</label>
+        <label class="btn" for="camera-input">{t('start.camera')}</label>
+      </div>
+      <p class="muted">{t('start.private')}</p>
+      <p class="label">{t('start.samples')}</p>
+      <div class="chips">
+        {#each SAMPLES as [key, url]}
+          <button class="chip" onclick={() => openSample(url, t(key))} disabled={!engine || !!busy}>{t(key)}</button>
+        {/each}
+        {#if debug}
+          {#each BIG_SAMPLES as [label, url]}
+            <button class="chip" onclick={() => openSample(url, label)} disabled={!engine || !!busy}>{label}</button>
+          {/each}
+        {/if}
+      </div>
+    </section>
+        {:else}
+    <div class="openbar" class:hide={mode !== 'photo'}>
+      <span class="muted name">{project ? project.name : photoName}</span>
+      <label class="btn small" for="photo-input">{t('start.newPhoto')}</label>
+      <label class="btn small" for="camera-input" aria-label={t('start.camera')}>📷</label>
+    </div>
+
+    <div class="chain" class:low={mode !== 'photo'}>
       <span class="muted">{t('chain.inWork')}: {chain.map((c) => stepLabel(c.label)).join(' → ') || opened.label}</span>
       {#if section !== 'original' && section !== 'palette'}<button class="primary" onclick={commit} disabled={!!busy}>{t('chain.commit')}</button>{/if}
       {#if chain.length > 1}
         <button onclick={() => stepBack()} disabled={!!busy}>{t('chain.back')}</button>
         <button onclick={() => stepBack(true)} disabled={!!busy}>{t('chain.toOriginal')}</button>
       {/if}
+      <button onclick={() => (editing = true)} disabled={!!busy || !engine}>{t('edit.open')}</button>
       <button onclick={exportView} disabled={!!busy}>⤓ PNG</button>
+      {#if section === 'values'}<button onclick={exportTagged} disabled={!!busy}>⤓ {t('png.tags')}</button>{/if}
       <button class:active={grid.on} aria-pressed={grid.on} onclick={() => { grid.on = !grid.on; gridOpen = grid.on; }}># {t('grid.title')}</button>
       {@render i('chain')}
     </div>
+    {#if editMsg || editList}<p class="muted">{editMsg || t('edit.applied', { list: editList })} {@render i('edit')}</p>{/if}
     {#if fullInfo}<p class="muted">{fullInfo}</p>{/if}
-  {/if}
-
-  <nav class="tabs" aria-label={t('tabs.label')}>
-    {#each TABS as [v, key]}
-      <button class:active={section === v} aria-current={section === v ? 'page' : undefined} onclick={() => openSection(v)}>{t(key)}</button>
-    {/each}
-  </nav>
-  </div>
 
   <section class="card controls">
     {#if !opened}
@@ -1261,12 +1692,12 @@
     {/if}
     {#if opened}
     {#if vs.view === 'values'}
-      <label class="row"><span>{t('values.levels')} {@render i('values.levels')}</span> <b>{vs.values.levels}</b><input type="range" min="2" max="20" bind:value={vs.values.levels} /></label>
+      <label class="row"><span>{t('values.levels')} {@render i('values.levels')}</span> <b>{vs.values.levels}</b><input type="range" min="2" max="20" value={vs.values.levels} oninput={(e) => changeLevels(vs.values, +e.currentTarget.value)} /></label>
       <div class="row">
         <span>{t('values.scale')} {@render i('values.scale')}</span>
         <div class="seg">
-          <button class:active={vs.values.scale === 'lstar'} onclick={() => (vs.values.scale = 'lstar')}>L*</button>
-          <button class:active={vs.values.scale === 'luma'} onclick={() => (vs.values.scale = 'luma')}>luma</button>
+          <button class:active={vs.values.scale === 'lstar'} onclick={() => changeScale(vs.values, 'lstar')}>L*</button>
+          <button class:active={vs.values.scale === 'luma'} onclick={() => changeScale(vs.values, 'luma')}>luma</button>
         </div>
       </div>
       <div class="row">
@@ -1283,6 +1714,7 @@
         <button class="chip" onclick={compat}>{t('values.compat')}</button> {@render i('values.compat')}
         <span class="muted">{t('values.tapHint')}{vs.values.highlight >= 0 ? ` · ${t('values.levelN', { n: vs.values.highlight + 1 })}` : ''}</span>
       </div>
+      {#if engine}<TonePanel values={vs.values} {engine} viewKey={`${photoGen}|${vs.smoothing}`} disabled={!!busy} bind:pins />{/if}
     {:else if vs.view === 'notan'}
       <div class="row">
         <span>{t('notan.mode')} {@render i('notan.mode')}</span>
@@ -1386,7 +1818,7 @@
         <div class="row"><span class="muted">{t('tat.skinVersion', { tone: toneName(tt.skin.tone) })} <span class="dot" style="background: rgb({skinRgb(tt.skin).join(',')})"></span></span><button onclick={() => (vs.tattoo.skin.use = false)}>{t('tat.sourceDesign')}</button></div>
       {/if}
       {#if tt.tool !== 'skin' && tt.tool !== 'pigments' && tt.tool !== 'design'}
-        <label class="row"><span>{t('tat.width')} {@render i('tat.width')}</span> <b>{num(tt.widthCm)}</b><input type="range" min="2" max="40" step="0.5" bind:value={vs.tattoo.widthCm} /></label>
+        <label class="row"><span>{t('tat.width')} {@render i('tat.width')}</span> <b>{num(tt.widthCm)}</b><input type="range" min="2" max={Math.max(40, vs.tattoo.widthCm)} step="0.5" bind:value={vs.tattoo.widthCm} /></label>
       {/if}
       <div class="row"><span class="muted">{t('tat.allSettings')} {@render i('tat.reset')}</span><button onclick={() => (vs.tattoo = { ...structuredClone(DEFAULT_TATTOO), tool: tt.tool })}>{t('common.reset')}</button></div>
       {#if tt.tool === 'design'}
@@ -1515,7 +1947,7 @@
       {/if}
     {/if}
 
-    {#if vs.view !== 'original' && vs.view !== 'simplify' && vs.view !== 'drawing' && vs.view !== 'tattoo'}<canvas class="hist" bind:this={hcanvas} aria-hidden="true"></canvas>{/if}
+    {#if vs.view !== 'original' && vs.view !== 'values' && vs.view !== 'simplify' && vs.view !== 'drawing' && vs.view !== 'tattoo'}<canvas class="hist" bind:this={hcanvas} aria-hidden="true"></canvas>{/if}
     {/if}
     {#if last?.stats.simplify}
       {@const s = last.stats.simplify}
@@ -1596,13 +2028,6 @@
         <p class="muted">{ts.ms} {t('unit.ms')}</p>
       {/if}
     {/if}
-    {#if last?.stats.values}
-      <div class="levels">
-        {#each last.stats.values.gray as g, i}
-          <span style="background: rgb({g},{g},{g}); color: {g > 128 ? '#000' : '#fff'}">{Math.round(last.stats.values.share[i] * 100)}%</span>
-        {/each}
-      </div>
-    {/if}
     {#if last?.stats.notan}
       <p class="muted">{t('notan.stats', { mode: last.stats.notan.modeUsed === 'otsu' ? 'Otsu' : t('notan.median'), p: Math.round(last.stats.notan.share[0] * 100) })}</p>
     {/if}
@@ -1630,7 +2055,7 @@
           {#if !grid.square}<label class="row"><span>{t('grid.rows')}</span> <b>{grid.rows}</b><input type="range" min="2" max="24" bind:value={grid.rows} /></label>{/if}
         {:else}
           <label class="row"><span>{t('grid.cellCm')}</span> <b>{num(grid.cellCm)}</b><input type="range" min="0.5" max="5" step="0.5" bind:value={grid.cellCm} /></label>
-          <label class="row"><span>{t('tat.width')} {@render i('tat.width')}</span> <b>{num(vs.tattoo.widthCm)}</b><input type="range" min="2" max="40" step="0.5" bind:value={vs.tattoo.widthCm} /></label>
+          <label class="row"><span>{t('tat.width')} {@render i('tat.width')}</span> <b>{num(vs.tattoo.widthCm)}</b><input type="range" min="2" max={Math.max(40, vs.tattoo.widthCm)} step="0.5" bind:value={vs.tattoo.widthCm} /></label>
         {/if}
         <label class="row"><span>{t('grid.sub')}</span> <b>{grid.sub > 1 ? grid.sub : t('common.none')}</b><input type="range" min="1" max="4" bind:value={grid.sub} /></label>
         <label class="row check"><input type="checkbox" bind:checked={grid.diagonals} /> {t('grid.diagonals')}</label>
@@ -1949,6 +2374,8 @@
     </section>
   {/if}
 
+        {/if}
+        {#if !opened || mode === 'photo'}
   {#if debug}
   <details class="card diag">
     <summary>{t('diag.title')}</summary>
@@ -2086,6 +2513,55 @@
     <span>{VERSION}</span>
     <button class="link" onclick={toggleDebug} aria-pressed={debug}>{debug ? t('diag.hide') : t('diag.show')}</button>
   </footer>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  <nav class="modes" aria-label={t('tabs.label')}>
+    {#each MODES as [m, key, d]}
+      <button data-mode={m} aria-current={mode === m ? 'page' : undefined} disabled={!opened && m !== 'photo'} onclick={() => goMode(m)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>{t(key)}
+      </button>
+    {/each}
+  </nav>
+
+  {#if shelf}
+    <div class="shelf" role="dialog" aria-modal="true" aria-label={t('proj.title')}>
+      <div class="row head">
+        <div class="seg lang" role="group" aria-label={t('lang.label')}>
+          {#each LANGS as [l, name, short]}
+            <button class:active={i18n.lang === l} aria-pressed={i18n.lang === l} title={name} lang={l} onclick={() => setLang(l)}>{short}</button>
+          {/each}
+        </div>
+        <button class="icon" onclick={() => (shelf = false)} aria-label={t('shelf.close')}>×</button>
+      </div>
+  <section class="shelfbody">
+    <h2>{t('proj.title')}{project ? `: ${project.name}` : ''} {@render i('projects')}</h2>
+    {#if project}
+      <label class="row"><span>{t('proj.name')}</span><input type="text" value={project.name} onchange={(e) => renameCurrent((e.currentTarget as HTMLInputElement).value)} /></label>
+      <p class="muted">{t('proj.autosave')}</p>
+    {:else}
+      <div class="row"><button class="primary" onclick={newProject} disabled={!opened || !!busy}>{t('proj.save')}</button></div>
+      {#if !opened}<p class="muted">{t('proj.openFirst')}</p>{/if}
+    {/if}
+    {#if projectMsg}<p class="muted">{projectMsg}</p>{/if}
+    {#each projects as p (p.id)}
+      <div class="project" class:on={project?.id === p.id}>
+        {#if p.thumb}<img src={thumbUrl(p)} alt="" />{:else}<span class="nothumb"></span>{/if}
+        <button class="inkrow" onclick={async () => { if (await mayReplace()) await openProject(p); }} disabled={!!busy}><span>{p.name} <span class="muted">· {p.steps.length} {stepsWord(p.steps.length)} · {num(p.bytes / 1048576)} {t('unit.mb')} · {new Date(p.updated).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></span></button>
+        <button class="alt" onclick={() => shareProject(p)} aria-label={t('proj.file')} title={t('proj.file')}>⤓</button>
+        <button class="alt" onclick={() => removeProject(p)} aria-label={t('proj.delete')} title={t('proj.delete')}>✕</button>
+      </div>
+    {/each}
+    <label class="file">{t('proj.openFile')} <input type="file" accept=".vishar,application/octet-stream" onchange={onProjectFile} /></label>
+    {#if storage}
+      <p class="muted">{t('proj.storage', { kind: storage.kind === 'opfs' ? 'OPFS' : 'IndexedDB', used: storage.usage != null ? num(storage.usage / 1048576) : '?', quota: storage.quota != null ? Math.round(storage.quota / 1048576) : '?' })} · {storage.persisted ? t('proj.persisted') : t('proj.notPersisted')}</p>
+    {/if}
+  </section>
+    </div>
+  {/if}
+  {#if help}<Help section={mode} {installed} onclose={() => (help = false)} />{/if}
 
   {#if hint && hints[hint]}
     <div class="sheet" role="dialog" aria-label={hints[hint][0]}>
@@ -2095,36 +2571,22 @@
     </div>
   {/if}
 
-  {#if intro}
-    {@const steps = [['intro.1.title', 'intro.1.text'], ['intro.2.title', 'intro.2.text'], ['intro.3.title', 'intro.3.text'], ...(installed ? [] : [['intro.4.title', 'intro.4.text']])] as Array<[Key, Key]>}
-    <div class="scrim" role="presentation" onclick={closeIntro}></div>
-    <div class="sheet intro" role="dialog" aria-modal="true" aria-labelledby="intro-title">
-      <div class="seg lang" role="group" aria-label={t('lang.label')}>
-        {#each LANGS as [l, name]}
-          <button class:active={i18n.lang === l} aria-pressed={i18n.lang === l} lang={l} onclick={() => setLang(l)}>{name}</button>
-        {/each}
-      </div>
-      <p class="step">{introStep + 1} / {steps.length}</p>
-      <b id="intro-title">{t(steps[introStep][0])}</b>
-      <p>{t(steps[introStep][1])}</p>
-      {#if steps[introStep][0] === 'intro.4.title'}
-        <p class="install">
-          <svg class="share" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" /></svg>
-          <span>{t('intro.4.ios')}</span>
-        </p>
-        <p class="install"><span class="dots" aria-hidden="true">⋮</span><span>{t('intro.4.android')}</span></p>
-        <p class="muted">{t('intro.4.browser')}</p>
-      {/if}
-      <div class="row">
-        <button onclick={closeIntro}>{t('intro.skip')}</button>
-        {#if introStep < steps.length - 1}
-          <button class="primary" onclick={() => introStep++}>{t('intro.next')}</button>
-        {:else}
-          <button class="primary" onclick={closeIntro}>{t('intro.start')}</button>
-        {/if}
-      </div>
-    </div>
+  {#if editing && engine && opened}
+    <Editor {engine} initial={$state.snapshot(topEdits) as PhotoEdits} source={{ width: opened.info.width, height: opened.info.height }}
+      onDone={(e) => void applyEdits(e)} onCancel={() => (editing = false)} />
   {/if}
+
+  {#if ask}
+    <dialog class="ask" bind:this={askBox} oncancel={(e) => { e.preventDefault(); reply('cancel'); }} onclick={(e) => { if (e.target === askBox) reply('cancel'); }} aria-labelledby="ask-text">
+      <p id="ask-text">{ask.text}</p>
+      <div class="row">
+        <button class={ask.danger ? 'danger' : 'primary'} onclick={() => reply('ok')}>{ask.ok}</button>
+        {#if ask.alt}<button onclick={() => reply('alt')}>{ask.alt}</button>{/if}
+        <button onclick={() => reply('cancel')}>{t('ask.cancel')}</button>
+      </div>
+    </dialog>
+  {/if}
+
 </main>
 
 {#snippet paintRow(p: ArtPaint, dE: number, tag = '', from = '')}
@@ -2153,28 +2615,32 @@
 
 <style>
   :global(:root) {
-    --bg: #fafaf8;
+    --bg: #e4e4e4;
     --fg: #1d1d1f;
     --muted: #6e6e73;
-    --card: #ffffff;
+    --card: #fafafa;
     --line: #e3e3e0;
     --accent: #c2410c;
+    --on-accent: #fff;
+    --warn: #a14a06;
     --ok: #15803d;
     --bad: #b91c1c;
-    --stage: #ececE8;
+    --stage: #cccccc;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
     :global(:root) {
-      --bg: #111113;
+      --bg: #121212;
       --fg: #f2f2f2;
       --muted: #9a9aa0;
-      --card: #1c1c1f;
+      --card: #242424;
       --line: #2c2c30;
       --accent: #fb923c;
+      --on-accent: #1c0d04;
       --ok: #4ade80;
       --bad: #f87171;
-      --stage: #1c1c1f;
+      --warn: #fbbf24;
+      --stage: #1c1c1c;
     }
   }
   :global(body) {
@@ -2183,11 +2649,6 @@
     color: var(--fg);
     font: 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     -webkit-text-size-adjust: 100%;
-  }
-  main {
-    max-width: 760px;
-    margin: 0 auto;
-    padding: calc(12px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));
   }
   h1 { font-size: 20px; margin: 0; }
   h2 { font-size: 16px; margin: 0 0 6px; }
@@ -2199,22 +2660,15 @@
     padding: 12px;
     margin: 12px 0;
   }
-  /* The photo and the section tabs stay on screen; the controls scroll under them. */
-  .pinned {
-    position: sticky; top: 0; z-index: 5;
-    margin: 0 -16px; padding: calc(4px + env(safe-area-inset-top)) 16px 6px;
-    background: var(--bg); border-bottom: 1px solid var(--line);
-  }
   .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
   .chain .muted { flex: 1 1 100%; margin: 0; }
   .chain button { font-size: 13px; padding: 4px 10px; }
   .stage {
     position: relative;
-    height: min(44vh, 460px);
+    height: 100%;
     background: var(--stage);
-    border-radius: 12px;
     overflow: hidden;
-    touch-action: manipulation;
+    touch-action: none;
   }
   .stage canvas { width: 100%; height: 100%; display: block; }
   .zoom { position: absolute; inset: 0; transform-origin: 0 0; }
@@ -2232,7 +2686,7 @@
     top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right));
   }
   .fsbar button { min-width: 40px; height: 40px; background: rgba(0, 0, 0, 0.5); color: #fff; border-color: rgba(255, 255, 255, 0.35); }
-  .fsbar button.primary { background: var(--accent); border-color: var(--accent); }
+  .fsbar button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .fsname { flex: 1; min-width: 0; color: #fff; font-weight: 600; text-shadow: 0 1px 2px #000; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fshint { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); bottom: calc(10px + env(safe-area-inset-bottom)); margin: 0; padding: 4px 10px; border-radius: 12px; text-align: center; font-size: 12px; color: #fff; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
   :global(body.noscroll) { overflow: hidden; }
@@ -2256,13 +2710,14 @@
   }
   button:disabled { opacity: 0.5; }
   .chip { font-size: 13px; padding: 4px 9px; }
-  .primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  .tabs { display: flex; gap: 4px; margin-top: 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-  .tabs::-webkit-scrollbar { display: none; }
-  .tabs button { flex: none; padding: 6px 12px !important; }
+  .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .danger { color: var(--bad); border-color: var(--bad); font-weight: 600; }
+  .ask { width: min(360px, calc(100% - 32px)); background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .ask::backdrop { background: rgba(0, 0, 0, 0.45); }
+  .ask .row { flex-wrap: wrap; }
+  .ask button { min-height: 44px; }
   .progress { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px; border-radius: 3px; background: rgba(0, 0, 0, 0.25); overflow: hidden; }
   .progress span { display: block; height: 100%; background: var(--accent); transition: width 0.1s; }
-  .tabs button { font-size: 13px; }
   .overlay { position: absolute; inset: 0; pointer-events: none; }
   .overlay line { stroke: #fff; stroke-width: 1.5; opacity: 0.85; filter: drop-shadow(0 0 1px #000); }
   .overlay circle { stroke: #fff; stroke-width: 2; filter: drop-shadow(0 0 1px #000); }
@@ -2298,7 +2753,7 @@
   .codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; margin: 8px 0; }
   .codes button { text-align: left; font-size: 12px; font-family: ui-monospace, Menlo, monospace; }
   .codes span { display: block; color: var(--muted); font-family: -apple-system, sans-serif; font-size: 11px; }
-  .tabs button, .seg button { padding: 6px 4px; }
+  .seg button { padding: 6px 8px; }
   .active { background: var(--fg); color: var(--bg); border-color: var(--fg); }
   .controls .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
   .controls .row > span:first-child:not(.dot) { min-width: 92px; color: var(--muted); font-size: 14px; }
@@ -2332,7 +2787,7 @@
   .minesearch { width: 100%; margin: 6px 0; }
   .minelist { max-height: 280px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
   .minelist .check { display: flex; align-items: center; margin: 4px 0; font-size: 13px; }
-  .warn { color: #b45309; font-size: 13px; margin: 2px 0; }
+  .warn { color: var(--warn); font-size: 13px; margin: 2px 0; }
   .recipe { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
   .pairs .row { font-size: 13px; }
   .pairs .weak { color: var(--accent); }
@@ -2349,7 +2804,6 @@
   .error { color: var(--bad); font-size: 13px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
   .cover { position: absolute; inset: 0; background: var(--stage); pointer-events: none; }
-  .stage:has(.cover) { height: 140px; }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .top { display: flex; align-items: center; gap: 8px; }
   .brand { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
@@ -2364,7 +2818,7 @@
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 16px;
     border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); font-weight: 600; cursor: pointer;
   }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .btn.small { min-height: 34px; padding: 0 12px; font-size: 14px; }
   .btn:focus-within, label.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .start .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
@@ -2374,13 +2828,86 @@
   .openbar .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
   footer { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; color: var(--muted); font-size: 12px; margin-top: 16px; }
   .link { border: none; background: none; color: var(--accent); padding: 0; font-size: 12px; text-decoration: underline; }
-  .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 9; }
-  .intro { z-index: 11; }
-  .intro .install { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0; }
-  .intro .install .share, .intro .install .dots { flex: none; width: 22px; text-align: center; font-size: 22px; line-height: 1; color: var(--accent); }
-  .intro .step { color: var(--muted); font-size: 12px; margin: 10px 0 2px; }
-  .intro .row { display: flex; justify-content: flex-end; gap: 8px; }
   .overlay.grid line { filter: none; opacity: 1; }
   .chain button.active { background: var(--fg); color: var(--bg); }
   button:focus-visible, .i:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Shell (B4): the photo fills the screen; only the panel scrolls. */
+  :global(html), :global(body) { height: 100%; overflow: hidden; }
+  .app {
+    display: grid; height: 100vh; height: 100dvh; overflow: hidden;
+    grid-template: 'top' auto 'stage' minmax(0, 1fr) 'strip' auto 'panel' auto 'nav' auto / minmax(0, 1fr);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  .app.empty { grid-template-rows: auto 120px 0 minmax(0, 1fr) auto; }
+  button, .btn, select { min-height: 44px; min-width: 44px; }
+  .top { grid-area: top; padding: 2px 8px; background: var(--card); gap: 2px; }
+  .top h1 { font-size: 15px; }
+  @media (max-width: 439px) { .brand img { display: none; } }
+  .icon { padding: 0 8px; border-color: transparent; background: transparent; font-size: 20px; }
+  .icon.wide { font-size: 14px; }
+  .stagebox { grid-area: stage; position: relative; min-height: 0; }
+  .stage.off { visibility: hidden; }
+  .floating { position: absolute; left: 8px; right: 8px; top: 8px; margin: 0; padding: 8px; background: var(--card); border-radius: 8px; z-index: 3; }
+  .hud { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
+  .hud button { pointer-events: auto; background: color-mix(in srgb, var(--card) 90%, transparent); border-radius: 22px; padding: 0 14px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  .hud button[aria-pressed='true'] { background: var(--fg); color: var(--bg); }
+  .fsbtn { width: 44px; height: 44px; }
+  .wipe { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; z-index: 2; display: grid; place-items: center; cursor: ew-resize; touch-action: none; }
+  .wipe::before { content: ''; position: absolute; top: 0; bottom: 0; left: 21px; width: 2px; background: #fff; box-shadow: 0 0 3px #000; }
+  .wipe span { position: relative; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #000; display: grid; place-items: center; box-shadow: 0 0 4px #000; }
+  .strip { grid-area: strip; display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--card); scrollbar-width: none; }
+  .strip button { flex: none; min-width: 76px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 6px; font-size: 13px; border-color: transparent; background: transparent; color: var(--muted); }
+  .strip canvas { width: 72px; height: 50px; object-fit: cover; border-radius: 6px; }
+  .strip button.on { color: var(--fg); font-weight: 600; border-color: var(--accent); }
+  .panel { grid-area: panel; display: flex; flex-direction: column; min-height: 0; background: var(--card); border-top: 1px solid var(--line); }
+  .grab { display: flex; align-items: center; gap: 10px; width: 100%; border: none; border-radius: 0; background: transparent; padding: 0 14px; text-align: left; touch-action: none; }
+  .grab span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .grab i { font-style: normal; color: var(--muted); }
+  .body { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px; height: min(232px, 30dvh); }
+  .body > * { flex: none; }
+  .p-min .body { height: 0; }
+  .p-full .body { height: 54dvh; }
+  .app.empty .body { height: auto; flex: 1; }
+  .app.empty .strip { display: none; }
+  .body .card { border: none; border-top: 1px solid var(--line); border-radius: 0; background: transparent; margin: 8px 0 0; padding: 10px 0; }
+  .body .card.controls { border-top: none; margin-top: 0; padding-top: 0; }
+  /* The colour card comes first: it answers the tap just made. */
+  .body .card[aria-live]:not(.compare) { order: -1; }
+  .openbar.hide { display: none; }
+  .chain.low { order: 1; margin-bottom: 8px; }
+  .btn.small { min-height: 44px; }
+  .modes { grid-area: nav; display: flex; background: var(--card); border-top: 1px solid var(--line); padding: 2px 4px max(4px, env(safe-area-inset-bottom)); }
+  .modes button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 0; border: none; background: transparent; font-size: 12px; color: var(--muted); }
+  .modes button[aria-current='page'] { color: var(--accent); font-weight: 600; }
+  .modes svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .shelf { position: fixed; inset: 0; z-index: 20; overflow-y: auto; background: var(--bg); padding: calc(8px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+  .shelf .head { display: flex; justify-content: space-between; align-items: center; }
+  /* «Печать»: the component's two elements take the stage and the panel. */
+  .app.printing > :global(.print-stage) { grid-area: stage; z-index: 1; background: var(--stage); min-height: 0; }
+  .app.printing > :global(.print-panel) { grid-area: panel; max-height: 46dvh; background: var(--card); border-top: 1px solid var(--line); }
+  .app.printing.p-full > :global(.print-panel) { max-height: 58dvh; }
+
+  /* The photo and the chrome around it are not text. The panel, fields and messages stay selectable. */
+  .top, .stage, .strip, .grab, .modes, .app.printing > :global(.print-stage) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .top a { -webkit-touch-callout: default; }
+
+  /* Wide and landscape: sections on the left, settings on the right. */
+  @media (orientation: landscape) and (min-width: 700px) {
+    .app {
+      grid-template: 'top top top' auto 'nav stage panel' minmax(0, 1fr) 'nav strip panel' auto / 76px minmax(0, 1fr) clamp(272px, 30vw, 360px);
+    }
+    .app.empty { grid-template-rows: auto minmax(0, 1fr) 0; }
+    .modes { flex-direction: column; justify-content: flex-start; border-top: none; border-right: 1px solid var(--line); overflow-y: auto; }
+    .modes button { flex: none; padding: 8px 0; }
+    .panel { border-top: none; border-left: 1px solid var(--line); }
+    .grab { pointer-events: none; }
+    .grab i { display: none; }
+    .body, .p-min .body, .p-full .body { height: auto; flex: 1; }
+    .app.printing > :global(.print-panel), .app.printing.p-full > :global(.print-panel) { max-height: none; border-top: none; border-left: 1px solid var(--line); }
+  }
+  @media (orientation: landscape) and (min-width: 700px) and (max-height: 520px) {
+    .modes button { padding: 2px 0; }
+    .strip canvas { height: 32px; }
+  }
 </style>

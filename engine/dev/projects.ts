@@ -3,7 +3,10 @@
 // otherwise as Blobs in IndexedDB. Nothing leaves the device: a project file is written
 // and read locally.
 
-export interface ProjectStep { label: string; key: string }
+import { applyColor, colorAdjust, editedSize, editTransform, isIdentity, normalizeEdits, type Affine, type PhotoEdits } from '../src/core/edit';
+
+/** A step of the chain; `edits` are the editor's non-destructive edits of that photo. */
+export interface ProjectStep { label: string; key: string; edits?: PhotoEdits }
 
 export interface ProjectMeta {
   id: string;
@@ -17,7 +20,12 @@ export interface ProjectMeta {
   /** Small JPEG of the latest step, for the list. */
   thumb?: Blob;
   bytes: number;
+  /** Palette settings and the A/B colours; checked where they are used. */
+  extra?: unknown;
 }
+
+/** The unsaved work (B6): one hidden project, rewritten as you go and restored after a reload. */
+export const DRAFT = 'draft';
 
 const DB = 'vishar-engine', VERSION = 1;
 
@@ -102,21 +110,40 @@ async function dropBlob(key: string) {
   await tx('blobs', 'readwrite', (s) => { s.delete(key); });
 }
 
+/** A copy held in memory that keeps its storage key, safe to use after the file is deleted. */
+export async function inMemory(b: Blob): Promise<Blob> {
+  const copy = new Blob([await b.arrayBuffer()], { type: b.type }), key = keyOf.get(b);
+  if (key) keyOf.set(copy, key);
+  return copy;
+}
+
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export async function listProjects(): Promise<ProjectMeta[]> {
   const all = (await tx<ProjectMeta[]>('projects', 'readonly', (s) => s.getAll())) ?? [];
-  return all.sort((a, b) => b.updated - a.updated);
+  return all.filter((p) => p.id !== DRAFT).sort((a, b) => b.updated - a.updated);
 }
 
 export const getProject = (id: string) => tx<ProjectMeta>('projects', 'readonly', (s) => s.get(id));
 
-async function thumbOf(blob: Blob): Promise<Blob | undefined> {
+async function thumbOf(blob: Blob, edits?: PhotoEdits): Promise<Blob | undefined> {
   try {
-    const bmp = await createImageBitmap(blob, { resizeWidth: 160, resizeQuality: 'medium', imageOrientation: 'from-image' });
-    const c = new OffscreenCanvas(bmp.width, bmp.height);
-    c.getContext('2d')!.drawImage(bmp, 0, 0);
+    const bmp = await createImageBitmap(blob, { resizeWidth: 320, resizeQuality: 'medium', imageOrientation: 'from-image' });
+    // The list shows the photo as edited: crop and turn here, colour on the small pixels.
+    const e = edits ?? null, [ew, eh] = e ? editedSize(bmp.width, bmp.height, e) : [bmp.width, bmp.height];
+    const k = 160 / Math.max(ew, eh, 1), cw = Math.max(1, Math.round(ew * k)), ch = Math.max(1, Math.round(eh * k));
+    const c = new OffscreenCanvas(cw, ch), ctx = c.getContext('2d')!;
+    const m: Affine = e ? editTransform(bmp.width, bmp.height, e, k) : [k, 0, 0, k, 0, 0];
+    ctx.setTransform(...m);
+    ctx.drawImage(bmp, 0, 0);
     bmp.close();
+    const adj = e ? colorAdjust(e) : null;
+    if (adj && !adj.identity) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const img = ctx.getImageData(0, 0, cw, ch);
+      applyColor(img.data, adj);
+      ctx.putImageData(img, 0, 0);
+    }
     return await c.convertToBlob({ type: 'image/jpeg', quality: 0.7 });
   } catch {
     return undefined;
@@ -127,29 +154,32 @@ async function thumbOf(blob: Blob): Promise<Blob | undefined> {
  * Saves the chain and view of a project: new steps are written, steps no longer in the chain
  * are removed. The original's blob is written once and kept.
  */
-export async function saveProject(p: { id?: string; name: string; chain: Array<{ label: string; blob: Blob }>; view: unknown }): Promise<ProjectMeta> {
-  const old = p.id ? await getProject(p.id) : undefined, id = old?.id ?? newId(), now = Date.now();
+export async function saveProject(p: { id?: string; name: string; chain: Array<{ label: string; blob: Blob; edits?: PhotoEdits }>; view: unknown; extra?: unknown }): Promise<ProjectMeta> {
+  const old = p.id ? await getProject(p.id) : undefined, id = old?.id ?? (p.id === DRAFT ? DRAFT : newId()), now = Date.now();
   const steps: ProjectStep[] = [];
   let bytes = 0;
   for (let k = 0; k < p.chain.length; k++) {
-    const { label, blob } = p.chain[k], known = keyOf.get(blob);
+    const { label, blob, edits } = p.chain[k], known = keyOf.get(blob);
     const key = known && old?.steps.some((s) => s.key === known) ? known : `${id}-${newId()}`;
     if (key !== known) { await putBlob(key, blob); keyOf.set(blob, key); }
-    steps.push({ label, key });
+    steps.push(isIdentity(edits) ? { label, key } : { label, key, edits });
     bytes += blob.size;
   }
-  for (const s of old?.steps ?? []) if (!steps.some((n) => n.key === s.key)) await dropBlob(s.key);
   const last = p.chain[p.chain.length - 1]?.blob;
-  const thumb = old && old.steps[old.steps.length - 1]?.key === steps[steps.length - 1]?.key ? old.thumb : last && (await thumbOf(last));
-  const meta: ProjectMeta = { id, name: p.name, created: old?.created ?? now, updated: now, steps, view: p.view, thumb, bytes };
+  const top = steps[steps.length - 1], oldTop = old?.steps[old.steps.length - 1];
+  const same = !!old && oldTop?.key === top?.key && JSON.stringify(oldTop?.edits ?? null) === JSON.stringify(top?.edits ?? null);
+  const thumb = same ? old!.thumb : last && (await thumbOf(last, top?.edits));
+  const meta: ProjectMeta = { id, name: p.name, created: old?.created ?? now, updated: now, steps, view: p.view, thumb, bytes, extra: p.extra };
   await tx('projects', 'readwrite', (s) => { s.put(meta); });
+  // Old images go only once the new list is stored.
+  for (const s of old?.steps ?? []) if (!steps.some((n) => n.key === s.key)) await dropBlob(s.key);
   return meta;
 }
 
 /** Only the view settings changed (no new step): cheap, for autosave. */
-export async function saveView(id: string, view: unknown) {
+export async function saveView(id: string, view: unknown, extra?: unknown) {
   const old = await getProject(id);
-  if (old) await tx('projects', 'readwrite', (s) => { s.put({ ...old, view, updated: Date.now() }); });
+  if (old) await tx('projects', 'readwrite', (s) => { s.put({ ...old, view, extra, updated: Date.now() }); });
 }
 
 export async function renameProject(id: string, name: string) {
@@ -174,8 +204,8 @@ export async function exportProjectFile(id: string): Promise<{ blob: Blob; name:
   if (!p) throw new Error('проект не найден');
   const blobs = await Promise.all(p.steps.map((s) => getBlob(s.key)));
   const header = new TextEncoder().encode(JSON.stringify({
-    app: 'vishar-engine', name: p.name, created: p.created, view: p.view,
-    steps: p.steps.map((s, k) => ({ label: s.label, type: blobs[k].type, size: blobs[k].size })),
+    app: 'vishar-engine', name: p.name, created: p.created, view: p.view, extra: p.extra,
+    steps: p.steps.map((s, k) => ({ label: s.label, type: blobs[k].type, size: blobs[k].size, ...(s.edits ? { edits: s.edits } : {}) })),
   }));
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, header.length, true);
@@ -188,17 +218,18 @@ export async function importProjectFile(file: Blob): Promise<ProjectMeta> {
   if (new TextDecoder().decode(head.subarray(0, MAGIC.length)) !== MAGIC) throw new Error('это не файл проекта Vishar');
   const len = new DataView(head.buffer).getUint32(MAGIC.length, true);
   let at = MAGIC.length + 4;
-  const h = JSON.parse(await file.slice(at, at + len).text()) as { name: string; view: unknown; steps: Array<{ label: string; type: string; size: number }> };
+  const h = JSON.parse(await file.slice(at, at + len).text()) as { name: string; view: unknown; extra?: unknown; steps: Array<{ label: string; type: string; size: number; edits?: unknown }> };
   at += len;
   const chain = h.steps.map((s) => {
     const blob = file.slice(at, at + s.size, s.type);
     at += s.size;
-    return { label: s.label, blob };
+    // Edits from a file are untrusted input: normalised (clamped) before use; files without them open as before.
+    return { label: s.label, blob, edits: s.edits ? normalizeEdits(s.edits) : undefined };
   });
   if (at > file.size) throw new Error('файл проекта обрезан');
   // Materialise the slices so the project does not depend on the picked file.
-  const owned = await Promise.all(chain.map(async (c) => ({ label: c.label, blob: new Blob([await c.blob.arrayBuffer()], { type: c.blob.type }) })));
-  return saveProject({ name: h.name, chain: owned, view: h.view });
+  const owned = await Promise.all(chain.map(async (c) => ({ label: c.label, edits: c.edits, blob: new Blob([await c.blob.arrayBuffer()], { type: c.blob.type }) })));
+  return saveProject({ name: h.name, chain: owned, view: h.view, extra: h.extra });
 }
 
 export interface StorageInfo { persisted: boolean | null; usage: number | null; quota: number | null; kind: 'opfs' | 'indexeddb' }

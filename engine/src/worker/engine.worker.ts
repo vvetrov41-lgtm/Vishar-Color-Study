@@ -19,10 +19,13 @@ import { histogramsFromLab8, type Histograms } from '../core/histogram';
 import { fitLongSide, HEADER_BYTES, parseImageInfo } from '../core/imageinfo';
 import { DEFAULT_VIEW, planView, renderReference, type Smoothing, type TattooStats, type ViewPlan, type ViewState } from '../core/view';
 import { levelOf, valuesThresholds } from '../core/values';
+import { buildLevelMap } from './levelmap';
+import { hasThumb, renderThumb, shrinkRgba, type Thumb } from './thumbs';
 import { Renderer, smoothSigma, type ScreenRect } from '../gpu/renderer';
 import { PngWriter } from '../core/png';
 import { gridGeometry, paintGrid, type GridParams } from '../core/grid';
-import type { Caps, CompatCase, FullExport, FullExportOptions, OpenOptions, OpenResult, PaletteResult, ParityCase, ParityReport, PickResult, StencilExport, SvgExport, ViewResult } from '../types';
+import { applyColor, colorAdjust, editedSize, editTransform, hasGeometry, isIdentity, normalizeEdits, NO_EDITS, rotatedSize, type PhotoEdits } from '../core/edit';
+import type { Caps, CompatCase, FullExport, FullExportOptions, LevelMap, OpenOptions, OpenResult, PaletteResult, ParityCase, ParityReport, PickResult, StencilExport, SvgExport, ViewResult } from '../types';
 
 const now = () => performance.now();
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -49,6 +52,8 @@ class Engine {
   // Keyed by smoothing level: the pipette and palette use 0, Highlight the active level.
   private px = new Map<Smoothing, Uint8Array>();
   private grid = new Map<Smoothing, Grid>();
+  // Small copies behind the view-strip thumbnails, keyed by smoothing level and size.
+  private thumbs = new Map<string, Thumb>();
   private dHist: { key: string; h: Float64Array } | null = null;
   // Simplify / Drawing: the last result per kind, the per-smoothing drawing caches, and the key
   // of what is in the GPU result texture now.
@@ -65,6 +70,10 @@ class Engine {
   private uploaded = '';
   /** The opened file, kept for full-resolution exports (the pixels are not kept). */
   private source: Blob | null = null;
+  /** Editor edits the working copy and exports are made with (non-destructive: the file is kept as it is). */
+  private edits: PhotoEdits = NO_EDITS;
+  /** The whole photo at preview size for the editor, decoded once per file. */
+  private editBase: { blob: Blob; bmp: ImageBitmap } | null = null;
   private progress: ((share: number, stage: string) => void) | null = null;
 
   private reset() {
@@ -72,12 +81,14 @@ class Engine {
     this.plan = null;
     this.px.clear();
     this.grid.clear();
+    this.thumbs.clear();
     this.dHist = null;
     this.simplified = this.drawn = null;
     this.drawCache.clear();
     this.tat = this.tatSeg = this.pig = null;
     this.calibrated.clear();
     this.uploaded = '';
+    if (this.r) this.r.wipe = -1;
   }
 
   setProgress(cb: (share: number, stage: string) => void) {
@@ -223,6 +234,28 @@ class Engine {
     return px;
   }
 
+  private thumbSource(level: Smoothing, maxSide: number): Thumb {
+    const r = this.renderer, key = `${level}:${maxSide}`;
+    let t = this.thumbs.get(key);
+    // The full read-back is not kept: only the small copy.
+    if (!t) this.thumbs.set(key, (t = shrinkRgba(this.px.get(level) ?? r.readSource(level), r.w, r.h, maxSide)));
+    return t;
+  }
+
+  /**
+   * One view-strip thumbnail of the current photo, null when the view has no cheap preview.
+   * Off screen: the view state, plan, analysis and result caches and the wipe stay as they are.
+   */
+  thumbnail(state: ViewState, maxSide = 160): ImageBitmap | null {
+    if (!this.renderer.w || !hasThumb(state)) return null;
+    const src = this.thumbSource(state.smoothing, maxSide), src0 = state.view === 'simplify' ? this.thumbSource(0, maxSide) : src;
+    const rgba = renderThumb(state, src, src0, this.analysis.get(state.smoothing)?.hist)!;
+    const c = new OffscreenCanvas(src.w, src.h);
+    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba), src.w, src.h), 0, 0);
+    const bitmap = c.transferToImageBitmap();
+    return Comlink.transfer(bitmap, [bitmap]);
+  }
+
   private sample(level: Smoothing = 0): Grid {
     const r = this.renderer;
     let g = this.grid.get(level);
@@ -273,6 +306,24 @@ class Engine {
     }
     const budget = (opts.budgetMB ?? 512) * 1024 * 1024;
     const ladder = [opts.workLong ?? LADDER[0], ...LADDER.filter((v) => v < (opts.workLong ?? LADDER[0]))];
+    const edits = normalizeEdits(opts.edits);
+    if (!isIdentity(edits)) {
+      t0 = now();
+      const { bitmap, step, method } = await this.decodeEdited(blob, w, h, edits, ladder, budget, warnings, sizeFrom === 'probe');
+      t.decode = now() - t0;
+      t0 = now();
+      r.setSource(bitmap);
+      const work = { width: bitmap.width, height: bitmap.height };
+      bitmap.close();
+      this.reset();
+      this.dropEditBase(blob);
+      this.source = blob;
+      this.edits = edits;
+      t.upload = now() - t0;
+      for (const k in t) t[k] = round1(t[k]);
+      const [ew, eh] = editedSize(w, h, edits);
+      return { info: { ...info, width: w, height: h, sizeFrom }, work, step, method, warnings, timings: t, edited: { width: ew, height: eh } };
+    }
     let bitmap: ImageBitmap | null = null, step = 0, method: OpenResult['method'] = 'decode-to-size';
     t0 = now();
     for (; step < ladder.length && !bitmap; step++) {
@@ -320,10 +371,95 @@ class Engine {
     const work = { width: bitmap.width, height: bitmap.height };
     bitmap.close();
     this.reset();
+    this.dropEditBase(blob);
     this.source = blob;
+    this.edits = NO_EDITS;
     t.upload = now() - t0;
     for (const k in t) t[k] = round1(t[k]);
     return { info: { ...info, width: w, height: h, sizeFrom }, work, step, method, warnings, timings: t };
+  }
+
+  private dropEditBase(keep: Blob) {
+    if (this.editBase && this.editBase.blob !== keep) { this.editBase.bmp.close(); this.editBase = null; }
+  }
+
+  /**
+   * Working copy of an edited photo: the source is decoded at the scale where the crop gets
+   * the working long side (never above 1:1 and within the budget), then turned, mirrored,
+   * cropped on a canvas with whole-pixel offsets (no resampling) and colour-corrected.
+   */
+  private async decodeEdited(blob: Blob, w: number, h: number, e: PhotoEdits, ladder: number[], budget: number, warnings: string[], probe = false) {
+    const [cw, ch] = editedSize(w, h, e), cropLong = Math.max(cw, ch);
+    for (let step = 0; step < ladder.length; step++) {
+      // Decoded size: the whole frame at the scale that gives the crop its long side.
+      // From a probe, w×h is only the aspect (≈64 px): always decode to the working size, as the
+      // unedited path does, never the whole frame of unknown size.
+      let k = probe ? ladder[step] / cropLong : Math.min(1, ladder[step] / cropLong);
+      const area = w * h * k * k * 4;
+      if (area > budget) k *= Math.sqrt(budget / area);
+      const dw = Math.max(1, Math.round(w * k)), dh = Math.max(1, Math.round(h * k));
+      let full: ImageBitmap | null = null;
+      try {
+        full = k >= 1 && !probe
+          ? await createImageBitmap(blob, { imageOrientation: 'from-image', premultiplyAlpha: 'none' })
+          : await createImageBitmap(blob, { resizeWidth: dw, resizeHeight: dh, resizeQuality: 'high', imageOrientation: 'from-image', premultiplyAlpha: 'none' });
+        const bmp = this.editedBitmap(full, e);
+        return { bitmap: bmp, step, method: (k >= 1 && !probe ? 'full-decode+downscale' : 'decode-to-size') as OpenResult['method'] };
+      } catch (err) {
+        warnings.push(`правки ${dw}×${dh}: ${(err as Error).message}`);
+      } finally {
+        full?.close();
+      }
+    }
+    throw new Error('не удалось декодировать фото: ' + warnings.join('; '));
+  }
+
+  /** The edited photo from a decoded frame (sizes follow the frame, so any decode scale works). */
+  private editedBitmap(full: ImageBitmap, e: PhotoEdits, scale = 1): ImageBitmap {
+    const [ew, eh] = editedSize(full.width, full.height, e);
+    const ow = Math.max(1, Math.round(ew * scale)), oh = Math.max(1, Math.round(eh * scale));
+    const c = new OffscreenCanvas(ow, oh), ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.imageSmoothingEnabled = scale !== 1;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.setTransform(...editTransform(full.width, full.height, e, scale));
+    ctx.drawImage(full, 0, 0);
+    const adj = colorAdjust(e);
+    if (!adj.identity) {
+      const img = ctx.getImageData(0, 0, ow, oh);
+      applyColor(img.data, adj);
+      ctx.putImageData(img, 0, 0);
+    }
+    return c.transferToImageBitmap();
+  }
+
+  /**
+   * Editor preview: the whole photo (no crop, so the frame can be dragged over it) turned,
+   * mirrored and colour-corrected, at most `long` px on the long side. The base is decoded
+   * once per file.
+   */
+  async editPreview(edits: PhotoEdits, long = 1200): Promise<{ frame: ImageBitmap; width: number; height: number; sourceWidth: number; sourceHeight: number; ms: number }> {
+    const t0 = now(), blob = this.source;
+    if (!blob) throw new Error('нечего редактировать');
+    if (this.editBase?.blob !== blob) {
+      this.editBase?.bmp.close();
+      const info = parseImageInfo(new Uint8Array(await blob.slice(0, HEADER_BYTES).arrayBuffer()));
+      const opts: ImageBitmapOptions = { imageOrientation: 'from-image', premultiplyAlpha: 'none', resizeQuality: 'high' };
+      if (info.width && info.height) {
+        const [bw, bh] = fitLongSide(info.width, info.height, Math.min(1600, Math.max(info.width, info.height)));
+        opts.resizeWidth = bw; opts.resizeHeight = bh;
+      }
+      this.editBase = { blob, bmp: await createImageBitmap(blob, opts) };
+    }
+    const base = this.editBase.bmp, e = { ...normalizeEdits(edits), crop: null };
+    const [rw, rh] = rotatedSize(base.width, base.height, e.rotate), scale = Math.min(1, long / Math.max(rw, rh));
+    const frame = this.editedBitmap(base, e, scale);
+    const res = { frame, width: frame.width, height: frame.height, sourceWidth: base.width, sourceHeight: base.height, ms: round1(now() - t0) };
+    return Comlink.transfer(res, [frame]);
+  }
+
+  /** The edits of the opened photo. */
+  currentEdits(): PhotoEdits {
+    return this.edits;
   }
 
   private analyzed(level: Smoothing): { a: Analysis; ms: number } {
@@ -393,6 +529,28 @@ class Engine {
       return Comlink.transfer(res, [res.frame]);
     }
     return res;
+  }
+
+  /**
+   * Before/after wipe on screen: left of x (fraction of the image width) the edited photo,
+   * right of it the current view; null = off. Only redraws: nothing is analysed or planned.
+   */
+  setWipe(x: number | null): { frame: ImageBitmap } | null {
+    const r = this.renderer;
+    r.wipe = x === null || !Number.isFinite(x) ? -1 : Math.min(1, Math.max(0, x));
+    if (!this.plan) return null;
+    r.renderScreen(this.plan, this.state.smoothing, this.rect(), this.screen.bg);
+    if (this.present !== 'bitmap') return null;
+    const frame = r.canvas.transferToImageBitmap();
+    return Comlink.transfer({ frame }, [frame]);
+  }
+
+  /** Level map of the current Values settings, whatever view is shown. */
+  levelMap(maxSide = 384): LevelMap {
+    const r = this.renderer, state: ViewState = { ...this.state, view: 'values' };
+    const { a } = this.analyzed(state.smoothing), { plan } = planView(state, a.hist), scale = state.values.scale;
+    const map = buildLevelMap(a.lab8, r.w, r.h, a.hist[scale], plan.thresholds, scale, maxSide);
+    return Comlink.transfer(map, [map.levels.buffer]);
   }
 
   /** Values level under a point of the canvas (CSS px), −1 outside the image. */
@@ -547,7 +705,10 @@ class Engine {
     if (!full) throw new Error('не хватило памяти даже на 4096 px: ' + notes.join('; '));
     // Orientation: the header size may be before EXIF rotation; the decoded frame is after.
     if (srcW !== full.width && srcH !== full.height && srcW === full.height) [srcW, srcH] = [srcH, srcW];
-    const W = full.width, H = full.height, tDecode = now() - t0;
+    // Edits: tiles are cut from the turned, mirrored, cropped frame; source size = edited size.
+    const edits = this.edits, geo = hasGeometry(edits), adj = colorAdjust(edits);
+    if (!isIdentity(edits)) [srcW, srcH] = editedSize(srcW, srcH, edits);
+    const [W, H] = editedSize(full.width, full.height, edits), tDecode = now() - t0;
     const sigma = smoothSigma(level, Math.max(W, H)), radius = Math.min(EXPORT_MAX_RADIUS, Math.ceil(sigma * 3));
     const margin = radius + 2, png = new PngWriter(W, H);
     const grid = opts.grid ?? null, geom = grid ? gridGeometry(grid, W, H) : null;
@@ -560,7 +721,8 @@ class Engine {
           // Crop inside the frame: past the edges the texture clamps, as for the whole frame.
           const x0 = Math.max(0, bx - margin), y0 = Math.max(0, by - margin);
           const x1 = Math.min(W, bx + tw + margin), y1 = Math.min(H, by + bh + margin);
-          const crop = await createImageBitmap(full, x0, y0, x1 - x0, y1 - y0, { premultiplyAlpha: 'none' });
+          const crop = geo || !adj.identity ? this.editedTile(full!, edits, adj, x0, y0, x1 - x0, y1 - y0)
+            : await createImageBitmap(full!, x0, y0, x1 - x0, y1 - y0, { premultiplyAlpha: 'none' });
           const px = r.renderTile(crop, plan, sigma, radius, [x0, y0]), cw = crop.width;
           crop.close();
           for (let y = 0; y < bh; y++) {
@@ -589,6 +751,20 @@ class Engine {
     };
   }
 
+  /** One tile (x0, y0, w×h in the edited frame) of the edited photo, from the full decoded frame. */
+  private editedTile(full: ImageBitmap, e: PhotoEdits, adj: ReturnType<typeof colorAdjust>, x0: number, y0: number, w: number, h: number): ImageBitmap {
+    const c = new OffscreenCanvas(w, h), ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(...editTransform(full.width, full.height, e, 1, x0, y0));
+    ctx.drawImage(full, 0, 0);
+    if (!adj.identity) {
+      const img = ctx.getImageData(0, 0, w, h);
+      applyColor(img.data, adj);
+      ctx.putImageData(img, 0, 0);
+    }
+    return c.transferToImageBitmap();
+  }
+
   /**
    * GPU ↔ CPU parity on the reference photos: every case renders on the GPU and through
    * renderReference() from the same source pixels. Also checks the compatibility mode
@@ -615,6 +791,13 @@ class Engine {
       ['highlight red ΔE 20', { ...base, view: 'highlight', highlight: { target: [45, 55, 35], tolerance: 20, mode: 'highlight' } }],
       ['highlight red ΔE 20 outline', { ...base, view: 'highlight', highlight: { target: [45, 55, 35], tolerance: 20, mode: 'outline' } }],
       ['highlight grey ΔE 8 outline', { ...base, view: 'highlight', highlight: { target: [50, 0, 0], tolerance: 8, mode: 'outline' } }],
+      // Tone map: level colours, grey focus, hand-set boundaries.
+      ['map heat 9', { ...base, view: 'values', values: { ...base.values, paint: 'map', mapPreset: 'heat' } }],
+      ['map water 6, свой цвет', { ...base, view: 'values', values: { ...base.values, levels: 6, paint: 'map', mapPreset: 'water', mapColors: [null, '#c03060'] } }],
+      ['map earth, фокус', { ...base, view: 'values', values: { ...base.values, levels: 6, paint: 'map', mapPreset: 'earth', highlight: 2 } }],
+      ['map gray, фокус', { ...base, view: 'values', values: { ...base.values, paint: 'map', highlight: 4 } }],
+      ['values ручные границы', { ...base, view: 'values', values: { ...base.values, levels: 4, manual: [40.5, 100.5, 180.5] } }],
+      ['map heat luma, ручные границы, фокус', { ...base, view: 'values', values: { ...base.values, levels: 4, scale: 'luma', manual: [40.5, 100.5, 180.5], paint: 'map', mapPreset: 'heat', highlight: 1 } }],
       // Simplify / Drawing: the CPU result vs what the GPU shows from the result texture.
       ['simplify clustering', { ...base, view: 'simplify' }],
       ['simplify graph', { ...base, view: 'simplify', simplify: { ...base.simplify, mode: 'graph' } }],

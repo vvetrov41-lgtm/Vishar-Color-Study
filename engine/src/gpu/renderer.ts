@@ -55,6 +55,8 @@ export class Renderer {
   private pixels: Target | null = null;
   /** Simplify / Drawing result at work size, shown by view 5. */
   private result: WebGLTexture | null = null;
+  /** Before/after divider as a fraction of the image width, on screen only; < 0 = off. */
+  wipe = -1;
   w = 0;
   h = 0;
 
@@ -159,6 +161,9 @@ export class Renderer {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, this.result ?? src);
       gl.uniform1i(p.u('uRes'), 1);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, this.src ?? src);
+      gl.uniform1i(p.u('uOrig'), 2);
     }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, src);
@@ -222,6 +227,13 @@ export class Renderer {
     gl.uniform1fv(p.u('uLevelL'), L);
     gl.uniform1i(p.u('uShowHue'), plan.showHue ? 1 : 0);
     gl.uniform1i(p.u('uHighlight'), plan.highlight);
+    const colors = new Float32Array(MAX_LEVELS * 3);
+    colors.set(plan.levelColor?.slice(0, MAX_LEVELS * 3) ?? []);
+    gl.uniform1i(p.u('uMap'), plan.levelColor?.length ? 1 : 0);
+    gl.uniform3fv(p.u('uLevelColor'), colors);
+    gl.uniform1i(p.u('uFocusStyle'), plan.focusStyle ?? 0);
+    // Off unless renderScreen turns it on: pixels, tiles and exports never carry the wipe.
+    gl.uniform1f(p.u('uWipe'), -1);
     gl.uniform1fv(p.u('uNotanThr'), nthr);
     gl.uniform1i(p.u('uNotanN'), plan.notanThresholds.length);
     gl.uniform1i(p.u('uInvert'), plan.invert ? 1 : 0);
@@ -244,6 +256,7 @@ export class Renderer {
     // Outline step: one source pixel, but never thinner than one screen pixel.
     const step: [number, number] = [Math.max(1 / this.w, 1 / (rect.w * cw)), Math.max(1 / this.h, 1 / (rect.h * ch))];
     this.setViewUniforms(plan, rect, true, bg, step);
+    this.gl.uniform1f(this.viewP.u('uWipe'), this.wipe);
     this.draw(this.viewP, src, null, this.canvas.width, this.canvas.height);
   }
 
@@ -297,7 +310,7 @@ export class Renderer {
   readSource(level: Smoothing): Uint8Array {
     return this.renderPixels({
       view: 0, scale: 0, thresholds: [], levelGray: [], levelL: [], showHue: false, highlight: -1,
-      notanThresholds: [], invert: false, neutral: 0, spread: 1, tempStyle: 0, hlTarget: [0, 0, 0], hlTol: 0, hlMode: 0,
+      levelColor: [], focusStyle: 0, notanThresholds: [], invert: false, neutral: 0, spread: 1, tempStyle: 0, hlTarget: [0, 0, 0], hlTol: 0, hlMode: 0,
     }, level);
   }
 
