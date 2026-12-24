@@ -48,6 +48,23 @@ export interface ViewResult {
   roundTripMs?: number;
 }
 
+export interface LevelMap {
+  /** Level index per cell, row by row, darkest level = 0. */
+  levels: Uint8Array;
+  width: number;
+  height: number;
+  /** Number of levels. */
+  k: number;
+  /** Share of the working copy's pixels per level, 0..1. */
+  share: number[];
+  /** L* boundaries of each level: [lo, hi]. */
+  range: Array<[number, number]>;
+  /** k−1 boundaries in scale units (0..255), as the render uses them. */
+  thresholds: number[];
+  /** Tone histogram (256 bins, pixel counts) behind the thresholds. */
+  hist: number[];
+}
+
 export interface ParityCase {
   fixture: string;
   name: string;

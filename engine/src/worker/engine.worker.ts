@@ -19,11 +19,12 @@ import { histogramsFromLab8, type Histograms } from '../core/histogram';
 import { fitLongSide, HEADER_BYTES, parseImageInfo } from '../core/imageinfo';
 import { DEFAULT_VIEW, planView, renderReference, type Smoothing, type TattooStats, type ViewPlan, type ViewState } from '../core/view';
 import { levelOf, valuesThresholds } from '../core/values';
+import { buildLevelMap } from './levelmap';
 import { Renderer, smoothSigma, type ScreenRect } from '../gpu/renderer';
 import { PngWriter } from '../core/png';
 import { gridGeometry, paintGrid, type GridParams } from '../core/grid';
 import { applyColor, colorAdjust, editedSize, editTransform, hasGeometry, isIdentity, normalizeEdits, NO_EDITS, rotatedSize, type PhotoEdits } from '../core/edit';
-import type { Caps, CompatCase, FullExport, FullExportOptions, OpenOptions, OpenResult, PaletteResult, ParityCase, ParityReport, PickResult, StencilExport, SvgExport, ViewResult } from '../types';
+import type { Caps, CompatCase, FullExport, FullExportOptions, LevelMap, OpenOptions, OpenResult, PaletteResult, ParityCase, ParityReport, PickResult, StencilExport, SvgExport, ViewResult } from '../types';
 
 const now = () => performance.now();
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -83,6 +84,7 @@ class Engine {
     this.tat = this.tatSeg = this.pig = null;
     this.calibrated.clear();
     this.uploaded = '';
+    if (this.r) this.r.wipe = -1;
   }
 
   setProgress(cb: (share: number, stage: string) => void) {
@@ -503,6 +505,28 @@ class Engine {
     return res;
   }
 
+  /**
+   * Before/after wipe on screen: left of x (fraction of the image width) the edited photo,
+   * right of it the current view; null = off. Only redraws: nothing is analysed or planned.
+   */
+  setWipe(x: number | null): { frame: ImageBitmap } | null {
+    const r = this.renderer;
+    r.wipe = x === null || !Number.isFinite(x) ? -1 : Math.min(1, Math.max(0, x));
+    if (!this.plan) return null;
+    r.renderScreen(this.plan, this.state.smoothing, this.rect(), this.screen.bg);
+    if (this.present !== 'bitmap') return null;
+    const frame = r.canvas.transferToImageBitmap();
+    return Comlink.transfer({ frame }, [frame]);
+  }
+
+  /** Level map of the current Values settings, whatever view is shown. */
+  levelMap(maxSide = 384): LevelMap {
+    const r = this.renderer, state: ViewState = { ...this.state, view: 'values' };
+    const { a } = this.analyzed(state.smoothing), { plan } = planView(state, a.hist), scale = state.values.scale;
+    const map = buildLevelMap(a.lab8, r.w, r.h, a.hist[scale], plan.thresholds, scale, maxSide);
+    return Comlink.transfer(map, [map.levels.buffer]);
+  }
+
   /** Values level under a point of the canvas (CSS px), −1 outside the image. */
   pick(x: number, y: number): number {
     const r = this.renderer, rect = this.rect();
@@ -741,6 +765,13 @@ class Engine {
       ['highlight red ΔE 20', { ...base, view: 'highlight', highlight: { target: [45, 55, 35], tolerance: 20, mode: 'highlight' } }],
       ['highlight red ΔE 20 outline', { ...base, view: 'highlight', highlight: { target: [45, 55, 35], tolerance: 20, mode: 'outline' } }],
       ['highlight grey ΔE 8 outline', { ...base, view: 'highlight', highlight: { target: [50, 0, 0], tolerance: 8, mode: 'outline' } }],
+      // Tone map: level colours, grey focus, hand-set boundaries.
+      ['map heat 9', { ...base, view: 'values', values: { ...base.values, paint: 'map', mapPreset: 'heat' } }],
+      ['map water 6, свой цвет', { ...base, view: 'values', values: { ...base.values, levels: 6, paint: 'map', mapPreset: 'water', mapColors: [null, '#c03060'] } }],
+      ['map earth, фокус', { ...base, view: 'values', values: { ...base.values, levels: 6, paint: 'map', mapPreset: 'earth', highlight: 2 } }],
+      ['map gray, фокус', { ...base, view: 'values', values: { ...base.values, paint: 'map', highlight: 4 } }],
+      ['values ручные границы', { ...base, view: 'values', values: { ...base.values, levels: 4, manual: [40.5, 100.5, 180.5] } }],
+      ['map heat luma, ручные границы, фокус', { ...base, view: 'values', values: { ...base.values, levels: 4, scale: 'luma', manual: [40.5, 100.5, 180.5], paint: 'map', mapPreset: 'heat', highlight: 1 } }],
       // Simplify / Drawing: the CPU result vs what the GPU shows from the result texture.
       ['simplify clustering', { ...base, view: 'simplify' }],
       ['simplify graph', { ...base, view: 'simplify', simplify: { ...base.simplify, mode: 'graph' } }],

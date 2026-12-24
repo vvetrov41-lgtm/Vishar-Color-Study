@@ -6,7 +6,7 @@ import * as Comlink from 'comlink';
 import type { GridParams } from './core/grid';
 import type { ViewState } from './core/view';
 import type { PaletteParams } from './core/palette';
-import type { Caps, FullExport, FullExportOptions, OpenOptions, OpenResult, PaletteResult, ParityReport, PickResult, StencilExport, SvgExport, ViewResult } from './types';
+import type { Caps, FullExport, FullExportOptions, LevelMap, OpenOptions, OpenResult, PaletteResult, ParityReport, PickResult, StencilExport, SvgExport, ViewResult } from './types';
 import type { EngineApi } from './worker/engine.worker';
 
 type PreviewWaiter = { ok: (r: EditPreview | null) => void; fail: (e: unknown) => void };
@@ -122,6 +122,38 @@ export class EngineClient {
   /** Resolves once the frame in flight and any queued state have rendered. */
   private settled(): Promise<void> {
     return this.inflight ? new Promise((ok) => this.idleWaiters.push(ok)) : Promise.resolve();
+  }
+
+  private wipeX: number | null = null;
+  private wipeDirty = false;
+  private wipeJob: Promise<void> | null = null;
+
+  /**
+   * Before/after wipe: x = fraction of the image width (left of it the edited photo), null = off.
+   * Screen only, exports never carry it; a new photo switches it off. Latest value wins.
+   */
+  setWipe(x: number | null): Promise<void> {
+    this.wipeX = x;
+    this.wipeDirty = true;
+    return (this.wipeJob ??= this.runWipe());
+  }
+
+  private async runWipe() {
+    try {
+      while (this.wipeDirty) {
+        this.wipeDirty = false;
+        const r = await this.api.setWipe(this.wipeX);
+        if (r?.frame) this.bitmapCtx?.transferFromImageBitmap(r.frame);
+      }
+    } finally {
+      this.wipeJob = null;
+    }
+  }
+
+  /** Levels of the current Values settings on a small grid, with per-level numbers. */
+  async levelMap(maxSide = 384): Promise<LevelMap> {
+    await this.settled();
+    return this.api.levelMap(maxSide);
   }
 
   pick(x: number, y: number): Promise<number> {
