@@ -1,0 +1,58 @@
+# Unsigned simulator build of the iOS shell, with screenshots of an iPhone and an iPad.
+# No Apple account, certificate or secret is used.
+name: iOS simulator build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['engine/**', '.github/workflows/ios-simulator.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - run: npm ci
+      - run: npm run build:ios
+      - name: Build for the simulator, unsigned
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Launch on an iPhone and an iPad and take screenshots
+        run: |
+          mkdir -p shots
+          APP=build/Build/Products/Debug-iphonesimulator/App.app
+          for kind in iPhone iPad; do
+            id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r in sorted(d, reverse=True) if 'iOS' in r for x in d[r] if x['name'].startswith('$kind')))")
+            xcrun simctl boot "$id"
+            xcrun simctl bootstatus "$id" -b
+            xcrun simctl install "$id" "$APP"
+            xcrun simctl launch "$id" com.vishartattoo.colorstudy
+            sleep 20
+            xcrun simctl io "$id" screenshot "shots/$kind.png"
+            xcrun simctl shutdown "$id"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: engine/shots/*.png
+      - name: Pack the simulator app
+        run: ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/App.app ColorStudy-simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-app
+          path: engine/ColorStudy-simulator.zip

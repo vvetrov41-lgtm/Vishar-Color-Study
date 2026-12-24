@@ -14,6 +14,7 @@
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
   import { alternatives, brandInkIds, evenTones, GREY_SERIES, INK_BRANDS, inkById, inkMixRecipes, nearestInks, type InkMix } from '../src/core/pigments';
   import { HINTS } from './hints';
+  import { backupProject, isNative, nativeShare } from './native';
   import Editor from './Editor.svelte';
   import Help from './Help.svelte';
   import Print from './Print.svelte';
@@ -525,7 +526,7 @@
   async function saveChain() {
     if (!project || !chain.length) return;
     const id = project.id, name = project.name, steps = plainChain(), view = $state.snapshot(vs), extra = extraState();
-    await queued(async () => { await saveProject({ id, name, chain: steps, view, extra }); });
+    await queued(async () => { await mirror((await saveProject({ id, name, chain: steps, view, extra })).id); });
     await refreshProjects();
   }
 
@@ -539,6 +540,7 @@
       if (storage && !storage.persisted) await askPersist();
       const name = photoName.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '') || t('proj.defaultName');
       const m = await saveProject({ name, chain: plainChain(), view: $state.snapshot(vs), extra: extraState() });
+      void mirror(m.id);
       lsSet(LAST_KEY, m.id);
       await forgetDraft();
       project = { id: m.id, name: m.name };
@@ -608,6 +610,12 @@
     await renameProject(project.id, name.trim());
     project = { ...project, name: name.trim() };
     await refreshProjects();
+  }
+
+  // In the iOS app a saved project also lands in Files as a .vishar, outside the web storage.
+  async function mirror(id: string) {
+    if (!isNative() || id === DRAFT) return;
+    try { await backupProject(id, await exportProjectFile(id)); } catch (e) { console.warn('backup failed', e); }
   }
 
   async function shareProject(p: ProjectMeta) {
@@ -1470,6 +1478,10 @@
 
   /** Share sheet on iPhone (Files, Illustrator, Procreate), download elsewhere. */
   async function shareFile(blob: Blob, name: string) {
+    if (isNative()) {
+      try { await nativeShare(blob, name); } catch (e) { error = errText(e); }
+      return;
+    }
     const file = new File([blob], name, { type: blob.type });
     try {
       if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
