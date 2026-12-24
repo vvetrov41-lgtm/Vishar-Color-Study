@@ -45,4 +45,34 @@ const es: Record<PrintKey, string> = {
   pngNote: 'PNG: 300 ppp. Si la app de impresión lo ignora, elige tamaño 100 % a mano.',
   stage: 'Hojas sobre el dibujo', fit: 'Ajustar', loading: 'Cargando el dibujo…',
 };
-export const PRINT_STRINGS = { ru, en, es };
+const tr: Record<PrintKey, string> = {
+  title: 'A4 1:1 yazdır', width: 'Resim genişliği, cm', size: '{w} × {h} cm · A4 sayfa: {n}',
+  layout: 'Yerleşim', one: 'Tek sayfa', all: 'Tüm sayfalar', reset: 'Otomatik yerleşime dön',
+  orient: 'Yön', auto: 'Otomatik', portrait: 'Dikey', landscape: 'Yatay',
+  overlap: 'Bindirme, mm', margin: 'Yazıcı kenar boşluğu, mm', more: 'Daha fazla', mirror: 'Aynalı',
+  ruler: 'Yazıcı düzeltmesi: 100 mm cetvelin ölçülen uzunluğu, mm', rulerNote: 'PDF’i yazdır, cetveli ölç ve uzunluğu gir. Yalnızca bu cihazda saklanır.',
+  sheets: 'Sayfalar', sheet: 'Sayfa {id}', nudge: '{id} sayfasını 1 mm kaydır (Shift: 10 mm)', left: 'sola', right: 'sağa', up: 'yukarı', down: 'aşağı',
+  ppi: 'Kâğıttaki çözünürlük: {n} ppi', low: '150 ppi’nin altında: baskı gözle görülür biçimde yumuşak olur.',
+  pdf: 'PDF’i 1:1 kaydet', pngOne: '{id} sayfasının PNG’si', pngAll: 'Tüm sayfaların PNG’si', cancel: 'Vazgeç', again: 'Yeniden kaydet',
+  preparing: 'Tam boyutlu görüntü hazırlanıyor…', progress: 'Sayfa {i} / {n}', done: 'Hazır. Gerçek çözünürlük {ppi} ppi.', cancelled: 'İptal edildi.',
+  failed: 'Olmadı: {e}', tooMany: 'Çok fazla sayfa. Genişliği azalt.',
+  note: 'Sayfa hareket eder, resim bütün kalır. %100 ölçekle yazdır ve ilk sayfadaki cetveli kontrol et.',
+  pngNote: 'PNG: 300 dpi. Yazdırma uygulaması bunu yok sayarsa boyutu elle %100 yap.',
+  stage: 'Resmin üzerinde sayfalar', fit: 'Sığdır', loading: 'Resim yükleniyor…',
+};
+const de: Record<PrintKey, string> = {
+  title: 'A4 im Maßstab 1:1 drucken', width: 'Motivbreite, cm', size: '{w} × {h} cm · A4-Blätter: {n}',
+  layout: 'Anordnung', one: 'Ein Blatt', all: 'Alle Blätter', reset: 'Zurück zur automatischen Anordnung',
+  orient: 'Ausrichtung', auto: 'Auto', portrait: 'Hochformat', landscape: 'Querformat',
+  overlap: 'Überlappung, mm', margin: 'Druckerrand, mm', more: 'Mehr', mirror: 'Spiegeln',
+  ruler: 'Druckerkorrektur: gemessene Länge des 100-mm-Lineals, mm', rulerNote: 'PDF drucken, Lineal messen und Länge eintragen. Wird nur auf diesem Gerät gespeichert.',
+  sheets: 'Blätter', sheet: 'Blatt {id}', nudge: 'Blatt {id} um 1 mm verschieben (Shift: 10 mm)', left: 'links', right: 'rechts', up: 'oben', down: 'unten',
+  ppi: 'Auflösung auf Papier: {n} ppi', low: 'Unter 150 ppi: Der Druck wirkt spürbar weich.',
+  pdf: 'PDF 1:1 speichern', pngOne: 'PNG von Blatt {id}', pngAll: 'PNG aller Blätter', cancel: 'Abbrechen', again: 'Erneut speichern',
+  preparing: 'Bild in voller Größe wird vorbereitet…', progress: 'Blatt {i} von {n}', done: 'Fertig. Tatsächliche Auflösung {ppi} ppi.', cancelled: 'Abgebrochen.',
+  failed: 'Fehlgeschlagen: {e}', tooMany: 'Zu viele Blätter. Breite verringern.',
+  note: 'Das Blatt bewegt sich, das Motiv bleibt ganz. Mit 100 % drucken und das Lineal auf der ersten Seite prüfen.',
+  pngNote: 'PNG: 300 dpi. Ignoriert die Druck-App das, stelle die Größe von Hand auf 100 %.',
+  stage: 'Blätter über dem Motiv', fit: 'Einpassen', loading: 'Motiv wird geladen…',
+};
+export const PRINT_STRINGS = { ru, en, es, tr, de };

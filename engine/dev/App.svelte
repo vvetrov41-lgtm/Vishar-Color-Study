@@ -27,7 +27,7 @@
   import { editSummary, isIdentity, NO_EDITS, type PhotoEdits } from '../src/core/edit';
   // The author's profile, a small link under the title. Empty url hides it.
   const INSTAGRAM = { url: 'https://www.instagram.com/vladimir_vishar/', handle: '@vladimir_vishar' };
-  import { i18n, LANGS, num, plural, setLang, t, type Key } from './i18n.svelte';
+  import { i18n, LANGS, num, needsLangChoice, plural, setLang, t, type Key } from './i18n.svelte';
   import { DEFAULT_GRID, gridGeometry, type GridParams } from '../src/core/grid';
   import { askPersist, DRAFT, deleteProject, getProject, inMemory, exportProjectFile, getBlob, importProjectFile, listProjects, renameProject, saveProject, saveView, storageInfo, type ProjectMeta, type StorageInfo } from './projects';
   import type { FullExport, OpenResult, PaletteResult, ParityReport, PickResult, SvgExport, ViewResult } from '../src/types';
@@ -306,6 +306,15 @@
   const COLOR: Section[] = ['palette', 'highlight'];
   let printing = $state(false);
   const mode: Mode = $derived(printing ? 'print' : section === 'original' ? 'photo' : COLOR.includes(section) ? 'color' : section === 'tattoo' ? 'tattoo' : 'study');
+  const tip: Key | undefined = $derived.by(() => {
+    if (tips.off) return undefined;
+    const list: Key[] = mode === 'photo' ? ['tip.tap', 'tip.study']
+      : mode === 'color' ? ['tip.loupe', 'tip.palette']
+      : mode === 'tattoo' ? ['tip.width']
+      : mode === 'print' ? ['tip.print', 'tip.sheets']
+      : section === 'values' ? ['tip.tones', 'tip.bounds', 'tip.tags'] : section === 'notan' ? ['tip.notan'] : [];
+    return list.find((k) => !tips.seen.includes(k));
+  });
   let lastStudy: Section = 'values', lastColor: Section = 'palette';
   $effect(() => { if (STUDY.includes(section)) lastStudy = section; else if (COLOR.includes(section)) lastColor = section; });
   function goMode(m: Mode) {
@@ -899,16 +908,26 @@
   }
   // Explanation sheet opened by an «i» next to a control.
   let hint: string | null = $state(null);
-  // Three first-run tips, one at a time; how many were dismissed is remembered on the device.
-  const TIPS = ['tip.tap', 'tip.study', 'tip.print'] as const;
-  let tipStep = $state(tipsSeen());
-  function tipsSeen(): number {
-    try { return new URLSearchParams(location.search).get('intro') === '0' ? 3 : Number(localStorage.getItem('vishar-tips')) || 0; } catch { return 0; }
+  // First run: the language is asked before anything else. Nothing is reset by changing it.
+  let needLang = $state(needsLangChoice());
+  function chooseLang(l: (typeof LANGS)[number][0]) { setLang(l); needLang = false; }
+
+  // Short tips above the settings of the current section, one at a time. Which were dismissed
+  // and whether they are on at all is remembered on the device.
+  const TIPS_STORE = 'vishar.tips';
+  let tips: { off: boolean; seen: string[] } = $state(readTips());
+  function readTips(): { off: boolean; seen: string[] } {
+    try {
+      if (new URLSearchParams(location.search).get('intro') === '0') return { off: true, seen: [] };
+      const v = JSON.parse(localStorage.getItem(TIPS_STORE) ?? '{}') as { off?: boolean; seen?: unknown };
+      return { off: v.off === true, seen: Array.isArray(v.seen) ? v.seen.filter((x): x is string => typeof x === 'string') : [] };
+    } catch { return { off: false, seen: [] }; }
   }
-  function nextTip() {
-    tipStep += 1;
-    try { localStorage.setItem('vishar-tips', String(tipStep)); } catch { /* private mode: the tips come back next time */ }
+  function saveTips(next: { off: boolean; seen: string[] }) {
+    tips = next;
+    try { localStorage.setItem(TIPS_STORE, JSON.stringify(next)); } catch { /* private mode: the tips come back next time */ }
   }
+
   let sampleSize = $state(5);
   let picked: PickResult | null = $state(null);
   let loupeAt: { x: number; y: number } | null = $state(null);
@@ -988,7 +1007,7 @@
           stencil: async () => { const r = await engine!.exportStencil(); return { pageMm: r.pageMm, designMm: r.designMm, ms: r.ms, bytes: r.pdf.length, head: new TextDecoder().decode(r.pdf.subarray(0, 8)) }; },
           svg: async () => { const s = await engine!.exportSvg(); return { loops: s.loops, points: s.points, ms: s.ms, bytes: s.svg.length, head: s.svg.slice(0, 200) }; },
           report,
-          lang: (l: 'ru' | 'en' | 'es') => setLang(l),
+          lang: (l: 'ru' | 'en' | 'es' | 'tr' | 'de') => setLang(l),
           help: (on: boolean) => { help = on; },
           grid: (patch: Partial<GridUi>) => { Object.assign(grid, patch); return $state.snapshot(grid); },
           projects: {
@@ -1043,6 +1062,7 @@
       opened = { ...r, label, bytes: blob.size, firstFrameMs: Math.round(performance.now() - t0), stallMs: stall.max };
       last = v;
       photoGen++;
+      if (bodyBox) bodyBox.scrollTop = 0;
       pins = [];
       wipe = null; held = undefined;
       zoom = { s: 1, x: 0, y: 0 };
@@ -1682,12 +1702,6 @@
         {/if}
       </div>
     {/if}
-    {#if opened && !full && !printing && !error && tipStep < TIPS.length}
-      <div class="tip" role="note">
-        <span>{t(TIPS[tipStep])}</span>
-        <button onclick={nextTip}>{t('common.gotIt')}</button>
-      </div>
-    {/if}
     {#if opened && !full}
       <button class="fsbtn" onclick={() => setFull(true)} aria-label={t('stage.fullscreen')} title={t('stage.fullscreen')}>⛶</button>
     {/if}
@@ -1713,6 +1727,7 @@
     <Print preview={printPreview} full={printFull} widthCm={vs.tattoo.widthCm} onwidth={(cm) => (vs.tattoo.widthCm = cm)} edits={topEdits}
       sourceW={opened.info.width} sourceH={opened.info.height} viewKey={printKey} settings={vs.print} onsettings={(v) => (vs.print = v)} save={shareFile}
       fullWidth={cpuView ? last?.work?.width : undefined}
+      tip={tipCard}
       tagScene={vs.view === 'values' && engine ? () => loadScene(engine!, $state.snapshot(vs.values), { lang: i18n.lang, pins: $state.snapshot(pins) }) : undefined} />
   {:else}
     {#if strip.length}
@@ -1734,7 +1749,19 @@
         </button>
       {/if}
       <div class="body" bind:this={bodyBox}>
-        {#if !opened}
+        {#if opened}{@render tipCard()}{/if}
+        {#if !opened && needLang}
+    <section class="card start langstep">
+      <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>Color Study</span></div>
+      <h2>{t('lang.choose')}</h2>
+      <div class="langs">
+        {#each LANGS as [l, name]}
+          <button class="btn" class:primary={i18n.lang === l} lang={l} onclick={() => chooseLang(l)}>{name}</button>
+        {/each}
+      </div>
+      <p class="muted">{t('lang.later')}</p>
+    </section>
+        {:else if !opened}
     <section class="card start">
       <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>Color Study</span></div>
       <figure class="tri">
@@ -2176,6 +2203,15 @@
     {/if}
     <details class="common">
       <summary>{t('common.settings')}</summary>
+      <div class="row">
+        <span>{t('lang.label')}</span>
+        <div class="seg lang">
+          {#each LANGS as [l, name, short]}
+            <button class:active={i18n.lang === l} aria-pressed={i18n.lang === l} title={name} lang={l} onclick={() => setLang(l)}>{short}</button>
+          {/each}
+        </div>
+      </div>
+      <label class="row check"><input type="checkbox" checked={!tips.off} onchange={(e) => saveTips({ off: !e.currentTarget.checked, seen: [] })} /> {t('tip.show')}</label>
       <div class="row">
         <span>{t('smoothing.title')} {@render i('smoothing')}</span>
         <div class="seg">
@@ -2716,6 +2752,18 @@
     onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hint = hint === key ? null : key; } }}>i</span>
 {/snippet}
 
+{#snippet tipCard()}
+  {#if tip}
+    <div class="tip" role="note">
+      <span>{t(tip)}</span>
+      <div>
+        <button onclick={() => saveTips({ off: false, seen: [...tips.seen, tip!] })}>{t('common.gotIt')}</button>
+        <button class="link" onclick={() => saveTips({ off: true, seen: tips.seen })}>{t('tip.off')}</button>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 <style>
   :global(:root) {
     --bg: #e4e4e4;
@@ -2956,9 +3004,10 @@
   .tri { margin: 10px 0; }
   .tri img { display: block; width: 100%; max-height: 30dvh; object-fit: cover; border-radius: 12px; }
   .tri figcaption { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; font-size: 12px; color: var(--muted); padding-top: 4px; }
-  .tip { position: absolute; left: 8px; right: 60px; top: 8px; z-index: 3; max-width: 420px; margin-inline: auto; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; font-size: 13px; pointer-events: none; }
-  .tip span { flex: 1; }
-  .tip button { pointer-events: auto; font-weight: 600; }
+  .tip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; }
+  .tip span { flex: 1 1 200px; }
+  .tip div { display: flex; gap: 4px; margin-left: auto; align-items: center; }
+  .langs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
   @media (orientation: portrait) and (min-width: 700px) {
     .panel > .body { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
   }

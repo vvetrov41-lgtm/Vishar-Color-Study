@@ -1,21 +1,24 @@
 # Unsigned simulator build of the iOS shell, with screenshots of an iPhone and an iPad.
 # No Apple account, certificate or secret is used.
+# Started by hand only, so a push never queues it: put the label `ios-build` on the pull request
+# (remove and add it again for another run). Once this file is on main, Actions → Run workflow works too.
 name: iOS simulator build
 
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['engine/**', '.github/workflows/ios-simulator.yml']
+    types: [labeled]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ios-build'
     runs-on: xcode-27
     timeout-minutes: 30
     defaults:

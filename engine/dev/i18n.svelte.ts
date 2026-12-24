@@ -1,14 +1,16 @@
-// Interface language: Russian, English, Spanish. The choice is remembered on the device;
+// Interface language: Russian, English, Spanish, Turkish, German. The choice is remembered on the device;
 // the first time it follows the device language (ru/uk/be/kk → Russian, es/ca/gl/eu → Spanish,
-// anything else → English). `?lang=xx` in the address overrides both, for tests and links.
+// tr → Turkish, de → German, anything else → English). `?lang=xx` in the address overrides both, for tests and links.
 import { ru } from './locales/ru';
 import { en } from './locales/en';
 import { es } from './locales/es';
+import { tr } from './locales/tr';
+import { de } from './locales/de';
 
-export type Lang = 'ru' | 'en' | 'es';
+export type Lang = 'ru' | 'en' | 'es' | 'tr' | 'de';
 export type Key = keyof typeof ru;
-export const LANGS: Array<[Lang, string, string]> = [['ru', 'Русский', 'RU'], ['en', 'English', 'EN'], ['es', 'Español', 'ES']];
-export const DICTS: Record<Lang, Record<Key, string>> = { ru, en, es };
+export const LANGS: Array<[Lang, string, string]> = [['ru', 'Русский', 'RU'], ['en', 'English', 'EN'], ['es', 'Español', 'ES'], ['tr', 'Türkçe', 'TR'], ['de', 'Deutsch', 'DE']];
+export const DICTS: Record<Lang, Record<Key, string>> = { ru, en, es, tr, de };
 const STORE = 'vishar.lang';
 
 export function langFrom(list: readonly string[]): Lang {
@@ -16,6 +18,8 @@ export function langFrom(list: readonly string[]): Lang {
     const b = l.toLowerCase().slice(0, 2);
     if (b === 'ru' || b === 'uk' || b === 'be' || b === 'kk') return 'ru';
     if (b === 'es' || b === 'ca' || b === 'gl' || b === 'eu') return 'es';
+    if (b === 'tr') return 'tr';
+    if (b === 'de') return 'de';
     if (b === 'en') return 'en';
   }
   return 'en';
@@ -30,6 +34,14 @@ function detect(): Lang {
     if (s && s in DICTS) return s as Lang;
   } catch {}
   return langFrom(navigator.languages?.length ? navigator.languages : [navigator.language ?? 'en']);
+}
+
+/** True when nobody has picked a language yet: the first screen asks for it. */
+export function needsLangChoice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const q = new URLSearchParams(location.search);
+  if (q.has('lang') || q.get('intro') === '0') return false;
+  try { return !localStorage.getItem(STORE); } catch { return false; }
 }
 
 export const i18n = $state({ lang: detect() });

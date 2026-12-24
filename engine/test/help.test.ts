@@ -18,7 +18,7 @@ describe('help', () => {
 
   it('resolves every placeholder, without Russian outside Russian', () => {
     const was = i18n.lang;
-    for (const lang of ['ru', 'en', 'es'] as const) {
+    for (const lang of ['ru', 'en', 'es', 'tr', 'de'] as const) {
       i18n.lang = lang;
       for (const s of HELP_SECTIONS) for (const item of helpContent(s)) {
         const text = [item.title, ...item.paras].join(' ');

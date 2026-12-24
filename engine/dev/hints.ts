@@ -3,6 +3,8 @@
 import type { Lang } from './i18n.svelte';
 import { HINTS_EN } from './hints.en';
 import { HINTS_ES } from './hints.es';
+import { HINTS_TR } from './hints.tr';
+import { HINTS_DE } from './hints.de';
 
 export const HINTS_RU = {
   edit: ['Редактор', 'Обрезка, поворот и коррекция фото до анализа. Обрежь поля и стол вокруг эскиза, выровняй поворот, поправь экспозицию и тепло, если снимал под жёлтой лампой. Файл не меняется: правки хранятся вместе с фото в проекте и в файле .vishar, по ним заново строятся рабочая копия, палитра с маркерами и экспорт в полном размере. Правки относятся к текущему шагу цепочки.'],
@@ -96,4 +98,4 @@ export const HINTS_RU = {
 } satisfies Record<string, [string, string]>;
 
 export type HintKey = keyof typeof HINTS_RU;
-export const HINTS: Record<Lang, Record<string, [string, string]>> = { ru: HINTS_RU, en: HINTS_EN, es: HINTS_ES };
+export const HINTS: Record<Lang, Record<string, [string, string]>> = { ru: HINTS_RU, en: HINTS_EN, es: HINTS_ES, tr: HINTS_TR, de: HINTS_DE };

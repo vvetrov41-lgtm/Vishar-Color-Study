@@ -13,11 +13,11 @@ export type HelpEntry = { title: string; paras: string[] };
 export type HelpItem = Record<Lang, HelpEntry>;
 
 export const HELP_SECTION_TITLE: Record<HelpSection, Record<Lang, string>> = {
-  photo: { ru: 'Фото', en: 'Photo', es: 'Foto' },
-  study: { ru: 'Разбор', en: 'Study', es: 'Análisis' },
-  color: { ru: 'Цвет', en: 'Colour', es: 'Color' },
-  tattoo: { ru: 'Тату', en: 'Tattoo', es: 'Tatuaje' },
-  print: { ru: 'Печать', en: 'Print', es: 'Imprimir' },
+  photo: { ru: 'Фото', en: 'Photo', es: 'Foto', tr: 'Fotoğraf', de: 'Foto' },
+  study: { ru: 'Разбор', en: 'Study', es: 'Análisis', tr: 'Analiz', de: 'Analyse' },
+  color: { ru: 'Цвет', en: 'Colour', es: 'Color', tr: 'Renk', de: 'Farbe' },
+  tattoo: { ru: 'Тату', en: 'Tattoo', es: 'Tatuaje', tr: 'Dövme', de: 'Tattoo' },
+  print: { ru: 'Печать', en: 'Print', es: 'Imprimir', tr: 'Yazdır', de: 'Drucken' },
 };
 
 // Every placeholder is the label of a control that exists: taken from the interface
@@ -53,8 +53,7 @@ export function helpContent(section: HelpSection) {
   }));
 }
 
-export const HELP: Record<HelpSection, HelpItem[]> = 
-{
+export const HELP: Record<HelpSection, HelpItem[]> = {
   "photo": [
     {
       "ru": {
@@ -79,6 +78,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "Toca «{open}» o «{camera}». Para abrir otra foto, ve a «{photomode}» y toca «{newphoto}».",
           "Recorte, brillo y calidez se guardan aparte: el archivo no cambia. «{undo}», arriba, deshace el último cambio.",
           "El borrador se guarda solo, pero únicamente en este dispositivo. Para una copia abre «{proj}», guarda el proyecto y toca «{projfile}» a su lado."
+        ]
+      },
+      "tr": {
+        "title": "Fotoğraf aç, orijinali koru",
+        "paras": [
+          "“{open}” ya da “{camera}” düğmesine dokun. Başka bir fotoğraf açmak için “{photomode}” bölümüne geç ve “{newphoto}” düğmesine dokun.",
+          "Kırpma, parlaklık ve sıcaklık ayrı saklanır, dosyanın kendisi hiç değişmez. Üstteki “{undo}” son değişikliği geri alır.",
+          "Taslak kendiliğinden kaydedilir ama yalnızca bu cihazda. Yedek için “{proj}” bölümünü aç, projeyi kaydet ve yanındaki “{projfile}” düğmesine dokun."
+        ]
+      },
+      "de": {
+        "title": "Foto öffnen, Original behalten",
+        "paras": [
+          "Tippe auf „{open}“ oder „{camera}“. Um ein anderes Foto zu öffnen, gehe zu „{photomode}“ und tippe auf „{newphoto}“.",
+          "Zuschnitt, Helligkeit und Wärme werden getrennt gespeichert, die Datei selbst ändert sich nie. „{undo}“ oben nimmt die letzte Änderung zurück.",
+          "Der Entwurf speichert sich selbst, aber nur auf diesem Gerät. Für eine Sicherung öffne „{proj}“, speichere das Projekt und tippe daneben auf „{projfile}“."
         ]
       }
     },
@@ -106,6 +121,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "Los centímetros se conservan. 36 cm recortados al 80 % del ancho pasan a 28,8 cm.",
           "Para recuperar lo cortado, abre de nuevo el editor, toca «{nocrop}» y «{done}»."
         ]
+      },
+      "tr": {
+        "title": "Boyutu kaybetmeden kırp",
+        "paras": [
+          "“{editor}” düğmesine dokun, “{crop}” sekmesinde köşeleri sürükle ve “{done}” de.",
+          "Santimetreler korunur. 36 cm genişlik %80’e kırpılırsa 28,8 cm olur.",
+          "Kesilen kısmı geri getirmek için düzenleyiciyi yeniden aç, “{nocrop}” ve ardından “{done}” düğmesine dokun."
+        ]
+      },
+      "de": {
+        "title": "Zuschneiden ohne Größenverlust",
+        "paras": [
+          "Tippe auf „{editor}“, Reiter „{crop}“, ziehe die Ecken und tippe auf „{done}“.",
+          "Die Zentimeter bleiben erhalten. 36 cm auf 80 % Breite beschnitten ergibt 28,8 cm.",
+          "Um den weggeschnittenen Teil zurückzuholen, öffne den Editor erneut, tippe auf „{nocrop}“ und „{done}“."
+        ]
       }
     },
     {
@@ -131,6 +162,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "Dos dedos amplían y mueven el dibujo. En el ordenador la rueda amplía; para mover usa el botón central, Espacio y arrastrar, Mayús con la rueda o las flechas.",
           "Un dedo es la herramienta: toma un color, elige un tono o mueve una hoja.",
           "«{fit}» vuelve a mostrar el dibujo entero."
+        ]
+      },
+      "tr": {
+        "title": "Resmi taşı ve yakınlaştır",
+        "paras": [
+          "İki parmak yakınlaştırır ve resmi taşır. Bilgisayarda fare tekerleği yakınlaştırır; orta tuşla, Boşluk ve sürükleyerek, Shift ve tekerlekle ya da ok tuşlarıyla taşınır.",
+          "Tek parmak araç gibi çalışır: renk seçer, ton seçer ya da sayfayı taşır.",
+          "“{fit}” resmin tamamını yeniden gösterir."
+        ]
+      },
+      "de": {
+        "title": "Motiv verschieben und zoomen",
+        "paras": [
+          "Zwei Finger zoomen und verschieben das Bild. Am Computer zoomt das Mausrad; verschieben mit mittlerer Taste, Leertaste und Ziehen, Shift und Rad oder den Pfeiltasten.",
+          "Ein Finger arbeitet als Werkzeug: Er nimmt eine Farbe auf, wählt einen Ton oder verschiebt ein Blatt.",
+          "„{fit}“ zeigt wieder das ganze Bild."
         ]
       }
     }
@@ -160,6 +207,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "¿El límite no está bien? Arrastra su control en el histograma. «{auto}» anula el ajuste manual.",
           "El interruptor «{map}» pinta los tonos vecinos de colores distintos. La foto no cambia."
         ]
+      },
+      "tr": {
+        "title": "Resmi tonlara ayır",
+        "paras": [
+          "“{study}” bölümünü, “{values}” görünümünü aç ve “{levels}” sayısını ayarla: başlamak için beş yeter.",
+          "Sınır yanlış yerde mi? Histogramdaki tutamacını sürükle. “{auto}” elle ayarı geri alır.",
+          "“{map}” anahtarı komşu tonları farklı renklere boyar. Fotoğraf olduğu gibi kalır."
+        ]
+      },
+      "de": {
+        "title": "Motiv in Töne zerlegen",
+        "paras": [
+          "Öffne „{study}“, Ansicht „{values}“, und stelle „{levels}“ ein: Fünf reichen zum Start.",
+          "Grenze an der falschen Stelle? Zieh ihren Griff im Histogramm. „{auto}“ nimmt die Handeinstellung zurück.",
+          "Der Schalter „{map}“ färbt benachbarte Töne unterschiedlich. Das Foto bleibt wie es war."
+        ]
       }
     },
     {
@@ -182,6 +245,20 @@ export const HELP: Record<HelpSection, HelpItem[]> =
         "paras": [
           "Toca un punto del dibujo o una muestra de la escala. Los demás tonos quedan grises.",
           "Toca el mismo tono otra vez para recuperarlos."
+        ]
+      },
+      "tr": {
+        "title": "Tek bir tonu ayır",
+        "paras": [
+          "Resimde bir noktaya ya da ölçekte bir örneğe dokun. Diğer tonlar grileşir.",
+          "Her şeyi geri getirmek için aynı tona tekrar dokun."
+        ]
+      },
+      "de": {
+        "title": "Einen Ton freistellen",
+        "paras": [
+          "Tippe auf eine Stelle im Bild oder ein Feld der Skala. Die anderen Töne werden grau.",
+          "Nochmal auf denselben Ton tippen, um alles zurückzuholen."
         ]
       }
     },
@@ -209,6 +286,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "Elige un tono en la escala y escribe tu texto en «{tag}».",
           "¿La marca tapa algo importante? Mantenla pulsada y arrástrala."
         ]
+      },
+      "tr": {
+        "title": "Tonları etiketle",
+        "paras": [
+          "Resimdeki “{tags}” düğmesi etiketleri gösterir ve gizler.",
+          "Ölçekte bir ton seç ve “{tag}” alanına kendi metnini yaz.",
+          "Etiket önemli bir yeri mi kapatıyor? Basılı tutup kenara sürükle."
+        ]
+      },
+      "de": {
+        "title": "Töne markieren",
+        "paras": [
+          "Der Knopf „{tags}“ im Bild zeigt und verbirgt die Markierungen.",
+          "Wähle einen Ton auf der Skala und gib bei „{tag}“ deinen eigenen Text ein.",
+          "Verdeckt eine Markierung etwas Wichtiges? Gedrückt halten und wegziehen."
+        ]
       }
     },
     {
@@ -235,6 +328,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "«Ocupa 22 % del dibujo» es el área medida del tono.",
           "Ninguna indica cómo diluir la tinta. Eso lo decides tú según la tinta, la aguja y la piel."
         ]
+      },
+      "tr": {
+        "title": "Etiket ve alan: karıştırma",
+        "paras": [
+          "Resimdeki “25%” senin kendi notundur. Yerine istediğin kelimeyi yazabilirsin.",
+          "“Resmin %22’sini kaplıyor” tonun ölçülen alanıdır.",
+          "İkisi de mürekkebin nasıl seyreltileceğini söylemez. O karar sana ait: mürekkebe, iğneye ve deriye göre."
+        ]
+      },
+      "de": {
+        "title": "Markierung oder Fläche: nicht verwechseln",
+        "paras": [
+          "„25%“ im Bild ist deine eigene Notiz. Du kannst sie durch jedes Wort ersetzen.",
+          "„Bedeckt 22 % des Bildes“ ist die gemessene Fläche des Tons.",
+          "Beides sagt nicht, wie man Tinte verdünnt. Das entscheidest du nach Tinte, Nadel und Haut."
+        ]
       }
     },
     {
@@ -257,6 +366,20 @@ export const HELP: Record<HelpSection, HelpItem[]> =
         "paras": [
           "«{wipe}» activa un divisor: original a la izquierda, resultado a la derecha. Arrastra su control redondo.",
           "Mantén pulsado «{hold}» para ver un momento la imagen de origen."
+        ]
+      },
+      "tr": {
+        "title": "Orijinalle karşılaştır",
+        "paras": [
+          "“{wipe}” bir ayırıcı açar: solda orijinal, sağda sonuç. Yuvarlak tutamacını sürükle.",
+          "Kaynağın tamamını bir an görmek için “{hold}” düğmesini basılı tut."
+        ]
+      },
+      "de": {
+        "title": "Mit dem Original vergleichen",
+        "paras": [
+          "„{wipe}“ schaltet eine Trennlinie ein: links Original, rechts Ergebnis. Zieh den runden Griff.",
+          "Halte „{hold}“ gedrückt, um kurz die ganze Vorlage zu sehen."
         ]
       }
     }
@@ -286,6 +409,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "Levanta el dedo. La ficha muestra el código, RGB y la claridad L*.",
           "«{palette}» ya reúne los colores principales. El porcentaje de la muestra es su parte aproximada del dibujo."
         ]
+      },
+      "tr": {
+        "title": "Resimden renk al",
+        "paras": [
+          "Parmağını resmin üzerinde kaydır: büyüteç tam noktayı gösterir.",
+          "Parmağını kaldır. Kartta renk kodu, RGB ve açıklık L* görünür.",
+          "“{palette}” ana renkleri zaten tutar. Örnekteki yüzde, rengin resimdeki yaklaşık payıdır."
+        ]
+      },
+      "de": {
+        "title": "Farbe aus dem Motiv aufnehmen",
+        "paras": [
+          "Fahre mit dem Finger über das Motiv: Die Lupe zeigt die genaue Stelle.",
+          "Hebe den Finger. Die Karte zeigt Farbcode, RGB und Helligkeit L*.",
+          "„{palette}“ enthält schon die Hauptfarben. Die Prozentzahl auf einem Feld ist der ungefähre Anteil im Motiv."
+        ]
       }
     },
     {
@@ -312,6 +451,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "Toma el segundo y toca «{toB}».",
           "«{compare}» los muestra juntos y dice cuál es más claro. Cuanto mayor la diferencia de L*, mejor se distinguen en blanco y negro."
         ]
+      },
+      "tr": {
+        "title": "İki rengi karşılaştır",
+        "paras": [
+          "İlk rengi seç ve “{toA}” de.",
+          "İkincisini seç ve “{toB}” de.",
+          "“{compare}” ikisini yan yana gösterir ve hangisinin daha açık olduğunu söyler. L* farkı ne kadar büyükse siyah beyazda o kadar kolay ayrılır."
+        ]
+      },
+      "de": {
+        "title": "Zwei Farben vergleichen",
+        "paras": [
+          "Nimm die erste Farbe auf und tippe auf „{toA}“.",
+          "Nimm die zweite auf und tippe auf „{toB}“.",
+          "„{compare}“ zeigt sie nebeneinander und sagt, welche heller ist. Je größer der L*-Unterschied, desto leichter sind sie in Schwarzweiß zu trennen."
+        ]
       }
     },
     {
@@ -337,6 +492,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "Toma un color y abre «{paints}».",
           "Cambia las partes con − y + hasta que las muestras coincidan.",
           "El resultado es aproximado: la pantalla no es tinta. Haz una prueba."
+        ]
+      },
+      "tr": {
+        "title": "Karışım bul",
+        "paras": [
+          "Bir renk seç ve “{paints}” bölümünü aç.",
+          "Örnekler eşleşene kadar payları − ve + ile değiştir.",
+          "Sonuç yaklaşıktır: ekran mürekkep değildir. Bir deneme örneği yap."
+        ]
+      },
+      "de": {
+        "title": "Mischung finden",
+        "paras": [
+          "Nimm eine Farbe auf und öffne „{paints}“.",
+          "Ändere die Teile mit − und +, bis die Felder übereinstimmen.",
+          "Das Ergebnis ist eine Näherung: Ein Bildschirm ist keine Tinte. Mach eine Probe."
         ]
       }
     }
@@ -366,6 +537,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "Abre «{minl}» y ajusta el grosor de tu línea más fina.",
           "El punto sobre el dibujo la muestra a escala, ampliada 10 veces."
         ]
+      },
+      "tr": {
+        "title": "En ince çizgileri kontrol et",
+        "paras": [
+          "Resim genişliğini santimetre olarak gir. Yazdır bölümü aynı değeri kullanır.",
+          "“{minl}” alanını aç ve en ince çizgi kalınlığını ayarla.",
+          "Resimdeki nokta onu ölçekli olarak, 10 kat büyütülmüş gösterir."
+        ]
+      },
+      "de": {
+        "title": "Die feinsten Linien prüfen",
+        "paras": [
+          "Gib die Motivbreite in Zentimetern ein. Der Bereich Drucken nutzt denselben Wert.",
+          "Öffne „{minl}“ und stelle deine dünnste Linienstärke ein.",
+          "Der Punkt im Motiv zeigt sie maßstäblich, 10-fach vergrößert."
+        ]
       }
     },
     {
@@ -391,6 +578,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "Abre «{dist}» y elige una distancia, por ejemplo 2 metros.",
           "¿Se funden los detalles? Simplifícalos o agranda el dibujo.",
           "«{contrast}» muestra las mismas zonas en tonos: las formas vecinas deben diferenciarse."
+        ]
+      },
+      "tr": {
+        "title": "Uzaktan bak",
+        "paras": [
+          "“{dist}” bölümünü aç ve bir mesafe seç, örneğin 2 metre.",
+          "Ayrıntılar birbirine mi karışıyor? Sadeleştir ya da resmi büyüt.",
+          "“{contrast}” aynı yerleri tonlarla gösterir: komşu şekiller farklı olmalı."
+        ]
+      },
+      "de": {
+        "title": "Aus der Entfernung ansehen",
+        "paras": [
+          "Öffne „{dist}“ und wähle einen Abstand, zum Beispiel 2 Meter.",
+          "Verschmelzen Details? Vereinfache sie oder mach das Motiv größer.",
+          "„{contrast}“ zeigt dieselben Stellen in Tönen: Benachbarte Formen sollten sich unterscheiden."
         ]
       }
     }
@@ -423,6 +626,24 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "En la ventana de impresión elige 100 % y desactiva «Ajustar a la página».",
           "Mide la regla de la primera página. Debe medir 100 mm exactos. Si no, cambia la escala en la impresora."
         ]
+      },
+      "tr": {
+        "title": "Gerçek boyutta yazdır",
+        "paras": [
+          "“{printmode}” bölümünü aç ve resim genişliğini santimetre olarak gir. A4 sayfalar kendiliğinden yerleşir.",
+          "“{makepdf}” düğmesine dokun ve dosyayı yazıcıya gönder.",
+          "Yazıcı penceresinde %100 seç ve “Sayfaya sığdır”ı kapat.",
+          "İlk sayfadaki cetveli ölç. Tam 100 mm olmalı. Değilse yazıcı ayarlarında ölçeği değiştir."
+        ]
+      },
+      "de": {
+        "title": "In echter Größe drucken",
+        "paras": [
+          "Öffne „{printmode}“ und gib die Motivbreite in Zentimetern ein. Die A4-Blätter ordnen sich selbst an.",
+          "Tippe auf „{makepdf}“ und schick die Datei an den Drucker.",
+          "Wähle im Druckfenster 100 % und schalte „An Seite anpassen“ aus.",
+          "Miss das Lineal auf der ersten Seite. Es muss genau 100 mm lang sein. Wenn nicht, ändere den Maßstab in den Druckereinstellungen."
+        ]
       }
     },
     {
@@ -448,6 +669,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "«{overlap}» repite el borde del dibujo en la hoja vecina. Empieza con 10 mm.",
           "Superpón las hojas hasta que coincidan las cruces: marcan el mismo punto del dibujo.",
           "El mapa de la primera página muestra el orden de las hojas."
+        ]
+      },
+      "tr": {
+        "title": "Sayfaları birleştir",
+        "paras": [
+          "“{overlap}” resmin kenarını sonraki sayfada tekrarlar. 10 mm ile başla.",
+          "Sayfaları artılar üst üste gelecek şekilde yerleştir: resmin aynı noktasını gösterirler.",
+          "İlk sayfadaki harita sayfaların sırasını gösterir."
+        ]
+      },
+      "de": {
+        "title": "Blätter zusammenfügen",
+        "paras": [
+          "„{overlap}“ wiederholt den Motivrand auf dem nächsten Blatt. Beginne mit 10 mm.",
+          "Lege die Blätter so, dass die Kreuze übereinander liegen: Sie markieren denselben Punkt des Motivs.",
+          "Die Übersicht auf der ersten Seite zeigt die Reihenfolge der Blätter."
         ]
       }
     },
@@ -475,6 +712,22 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "La hoja no cambia el dibujo ni su tamaño. Para cortar usa el editor.",
           "¿Solo una parte? Elige «{one}» y coloca la hoja."
         ]
+      },
+      "tr": {
+        "title": "Sayfayı taşı ya da bir bölümü yazdır",
+        "paras": [
+          "Sayfayı resmin üzerinde sürükle. Oklar 1 mm taşır.",
+          "Sayfa ne resmi ne de boyutunu değiştirir. Bir şeyi kesmek için düzenleyiciyi kullan.",
+          "Yalnızca bir bölüm mü lazım? “{one}” seç ve sayfayı yerine koy."
+        ]
+      },
+      "de": {
+        "title": "Blatt verschieben oder Teil drucken",
+        "paras": [
+          "Zieh das Blatt über das Motiv. Die Pfeile verschieben es um 1 mm.",
+          "Ein Blatt ändert weder Motiv noch Größe. Zum Abschneiden nimm den Editor.",
+          "Nur ein Teil nötig? Wähle „{one}“ und setze das Blatt an die Stelle."
+        ]
       }
     },
     {
@@ -501,8 +754,23 @@ export const HELP: Record<HelpSection, HelpItem[]> =
           "PNG va bien para Procreate y mensajes: el botón «⤓ PNG» guarda lo que ves.",
           "Las marcas de tono no se imprimen solas. Abre la vista «{values}», ve a «{printmode}» y en «{plab}» elige «{pon}» o «{pmap}»."
         ]
+      },
+      "tr": {
+        "title": "PDF mi PNG mi",
+        "paras": [
+          "Ölçülü baskı için PDF kullan: santimetreler dosyada saklanır.",
+          "PNG Procreate ve mesajlar için uygundur: “⤓ PNG” düğmesi ekrandakini kaydeder.",
+          "Ton etiketleri varsayılan olarak yazdırılmaz. “{values}” görünümünü aç, “{printmode}” bölümüne geç ve “{plab}” altında “{pon}” ya da “{pmap}” seç."
+        ]
+      },
+      "de": {
+        "title": "PDF oder PNG wählen",
+        "paras": [
+          "Für maßgenauen Druck PDF verwenden: Die Zentimeter stehen in der Datei.",
+          "PNG passt für Procreate und Nachrichten: Der Knopf „⤓ PNG“ speichert, was auf dem Bildschirm ist.",
+          "Tonmarkierungen werden standardmäßig nicht gedruckt. Öffne die Ansicht „{values}“, gehe zu „{printmode}“ und wähle unter „{plab}“ „{pon}“ oder „{pmap}“."
+        ]
       }
     }
   ]
-}
-;
+};

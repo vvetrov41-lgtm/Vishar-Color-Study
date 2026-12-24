@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   // Print section (B11): two siblings, the artwork with draggable A4 frames and the controls.
   import { untrack } from 'svelte';
   import { editedSize, type PhotoEdits } from '../src/core/edit';
@@ -33,8 +34,10 @@
      * Absent = no «Tone tags» choice. null or a rejection = print without tags, with a message.
      */
     tagScene?: () => Promise<TagScene | null>;
+    /** A short tip shown above the print settings. */
+    tip?: Snippet;
   }
-  let { preview, full, widthCm, onwidth, edits, sourceW, sourceH, viewKey, settings, onsettings, save, fullWidth, tagScene }: Props = $props();
+  let { preview, full, widthCm, onwidth, edits, sourceW, sourceH, viewKey, settings, onsettings, save, fullWidth, tagScene, tip }: Props = $props();
 
   const tp = (key: PrintKey, p: Record<string, string | number> = {}) =>
     PRINT_STRINGS[i18n.lang][key].replace(/\{(\w+)\}/g, (m, k) => (p[k] != null ? String(p[k]) : m));
@@ -350,6 +353,7 @@
 </div>
 
 <div class="print-panel">
+  {@render tip?.()}
   <h2>{tp('title')}</h2>
   <label class="field">
     <span>{tp('width')}</span>
