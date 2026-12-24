@@ -313,7 +313,11 @@
     }
   }
   async function again() {
-    for (const f of last) await save(f.blob, f.name);
+    try {
+      for (const f of last) await save(f.blob, f.name);
+    } catch (e) {
+      message = tp('failed', { e: String((e as Error)?.message ?? e) });
+    }
   }
 
   const paper = (q: SheetRect) => ({ x: q.x - m, y: q.y - m, w: q.w + 2 * m, h: q.h + 2 * m });

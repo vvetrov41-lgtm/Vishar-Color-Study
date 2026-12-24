@@ -36,3 +36,27 @@ export async function backupProject(id: string, file: { blob: Blob; name: string
   await Filesystem.writeFile({ path: `${path}.tmp`, data: await base64(file.blob), directory, recursive: true });
   await Filesystem.rename({ from: `${path}.tmp`, to: path, directory, toDirectory: directory });
 }
+
+/**
+ * Runs `run(id)` once the changes to that id have been quiet for `ms`: a backup carries every photo,
+ * too heavy to rewrite after each slider step. `flush` runs what is waiting at once.
+ */
+export function laterPerId(run: (id: string) => void, ms: number) {
+  let waiting: string | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    const id = waiting;
+    waiting = undefined;
+    if (id !== undefined) run(id);
+  };
+  return {
+    schedule(id: string) {
+      if (waiting !== id) flush();
+      clearTimeout(timer);
+      waiting = id;
+      timer = setTimeout(flush, ms);
+    },
+    flush,
+  };
+}

@@ -14,7 +14,7 @@
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
   import { alternatives, brandInkIds, evenTones, GREY_SERIES, INK_BRANDS, inkById, inkMixRecipes, nearestInks, type InkMix } from '../src/core/pigments';
   import { HINTS } from './hints';
-  import { backupProject, isNative, nativeShare } from './native';
+  import { backupProject, laterPerId, isNative, nativeShare } from './native';
   import Editor from './Editor.svelte';
   import Help from './Help.svelte';
   import Print from './Print.svelte';
@@ -535,7 +535,7 @@
   async function saveChain() {
     if (!project || !chain.length) return;
     const id = project.id, name = project.name, steps = plainChain(), view = $state.snapshot(vs), extra = extraState();
-    await queued(async () => { await mirror((await saveProject({ id, name, chain: steps, view, extra })).id); });
+    await queued(async () => { await saveProject({ id, name, chain: steps, view, extra }); mirrorNow(id); });
     await refreshProjects();
   }
 
@@ -549,7 +549,7 @@
       if (storage && !storage.persisted) await askPersist();
       const name = photoName.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '') || t('proj.defaultName');
       const m = await saveProject({ name, chain: plainChain(), view: $state.snapshot(vs), extra: extraState() });
-      void mirror(m.id);
+      mirrorNow(m.id);
       lsSet(LAST_KEY, m.id);
       await forgetDraft();
       project = { id: m.id, name: m.name };
@@ -626,6 +626,11 @@
     if (!isNative() || id === DRAFT) return;
     try { await backupProject(id, await exportProjectFile(id)); } catch (e) { console.warn('backup failed', e); }
   }
+  // In line with the other writes, without touching the «not saved» mark: mirror never rejects.
+  function mirrorNow(id: string) {
+    writes = writes.then(() => mirror(id));
+  }
+  const viewMirror = laterPerId(mirrorNow, 3000);
 
   async function shareProject(p: ProjectMeta) {
     const f = await exportProjectFile(p.id);
@@ -685,7 +690,7 @@
     clearTimeout(viewTimer);
     if (!chain.length || loadingProject || saving) return;
     const view = $state.snapshot(vs), extra = extraState(), id = project?.id;
-    if (id) { void queued(() => saveView(id, view, extra)); return; }
+    if (id) { void queued(async () => { await saveView(id, view, extra); viewMirror.schedule(id); }); return; }
     const steps = plainChain(), name = photoName;
     void queued(() => saveProject({ id: DRAFT, name, chain: steps, view, extra }));
   }
@@ -980,7 +985,8 @@
   }
 
   onMount(() => {
-    const onHide = () => { if (document.visibilityState === 'hidden') saveNow(); };
+    // Leaving the app: save, then back up without waiting for the quiet moment.
+    const onHide = () => { if (document.visibilityState === 'hidden') { saveNow(); void writes.then(() => viewMirror.flush()); } };
     document.addEventListener('visibilitychange', onHide);
     void refreshProjects();
     jank();
@@ -1498,10 +1504,11 @@
 
   /** Share sheet on iPhone (Files, Illustrator, Procreate), download elsewhere. */
   async function shareFile(blob: Blob, name: string) {
-    if (isNative()) {
-      try { await nativeShare(blob, name); } catch (e) { error = errText(e); }
-      return;
-    }
+    try { await saveFile(blob, name); } catch (e) { error = errText(e); }
+  }
+  /** As shareFile, but a failure reaches the caller (the print panel reports its own). */
+  async function saveFile(blob: Blob, name: string) {
+    if (isNative()) return nativeShare(blob, name);
     const file = new File([blob], name, { type: blob.type });
     try {
       if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
@@ -1725,7 +1732,7 @@
 
   {#if opened && printing}
     <Print preview={printPreview} full={printFull} widthCm={vs.tattoo.widthCm} onwidth={(cm) => (vs.tattoo.widthCm = cm)} edits={topEdits}
-      sourceW={opened.info.width} sourceH={opened.info.height} viewKey={printKey} settings={vs.print} onsettings={(v) => (vs.print = v)} save={shareFile}
+      sourceW={opened.info.width} sourceH={opened.info.height} viewKey={printKey} settings={vs.print} onsettings={(v) => (vs.print = v)} save={saveFile}
       fullWidth={cpuView ? last?.work?.width : undefined}
       tip={tipCard}
       tagScene={vs.view === 'values' && engine ? () => loadScene(engine!, $state.snapshot(vs.values), { lang: i18n.lang, pins: $state.snapshot(pins) }) : undefined} />
