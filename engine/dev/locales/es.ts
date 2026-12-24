@@ -75,6 +75,11 @@ export const es: Record<keyof typeof ru, string> = {
   'chain.back': 'Paso atrás',
   'chain.toOriginal': 'Al original',
 
+  'ask.replace': 'Los pasos y ajustes de esta foto no están guardados. ¿Abrir otra?',
+  'ask.saveOpen': 'Guardar y abrir',
+  'ask.discard': 'Abrir sin guardar',
+  'ask.cancel': 'Cancelar',
+  'ask.commitSize': 'El resultado será de {w}×{h} px, no de {fw}×{fh}. ¿Usarlo como base?',
   'proj.title': 'Proyectos',
   'proj.name': 'Nombre',
   'proj.autosave': 'Se guarda solo: los pasos de «Tomar en trabajo» y los ajustes de las secciones.',

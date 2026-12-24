@@ -1,7 +1,7 @@
 <script lang="ts">
   // Vishar Color Study: the working prototype. The engine runs in a Worker; this page holds the
   // interface in three languages (RU/EN/ES). The stage diagnostics stay behind «Диагностика».
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { EngineClient } from '../src/client';
   import { labToSrgb } from '../src/core/color';
   import { colorInfo, compareColors, compareVerdict, deltaE2000, hex, valueOf10, type ColorInfo, type CompareVerdict } from '../src/core/colorinfo';
@@ -278,6 +278,11 @@
   /** Takes what is on screen into work and goes back to «Оригинал» showing it. */
   async function commit() {
     if (!engine || !opened) return;
+    const full = opened.edited ?? opened.info, work = opened.work;
+    if (work.width < full.width || work.height < full.height) {
+      const text = t('ask.commitSize', { w: work.width, h: work.height, fw: full.width, fh: full.height });
+      if ((await question({ text, ok: t('chain.commit') })) !== 'ok') return;
+    }
     try {
       busy = t('busy.commit');
       const blob = await engine.exportWork(), name = stepName();
@@ -388,9 +393,20 @@
   }
 
   async function removeProject(p: ProjectMeta) {
-    if (!confirm(t('proj.confirmDelete', { name: p.name }))) return;
+    if ((await question({ text: t('proj.confirmDelete', { name: p.name }), ok: t('proj.delete'), danger: true })) !== 'ok') return;
+    if (project?.id === p.id) {
+      // The images may be backed by files about to be deleted: read them into memory first.
+      busy = t('busy.saveProject');
+      try {
+        project = null;
+        chain = await Promise.all(chain.map(async (c) => ({ ...c, blob: new Blob([await c.blob.arrayBuffer()], { type: c.blob.type }) })));
+        const top = chain[chain.length - 1];
+        if (top) await openBlob(top.blob, top.label, true, top.edits ? ($state.snapshot(top.edits) as PhotoEdits) : undefined);
+      } finally {
+        busy = '';
+      }
+    }
     await deleteProject(p.id);
-    if (project?.id === p.id) project = null;
     await refreshProjects();
   }
 
@@ -412,7 +428,7 @@
     try {
       const m = await importProjectFile(f);
       await refreshProjects();
-      await openProject(m);
+      if (await mayReplace()) await openProject(m);
     } catch (err) {
       projectMsg = t('proj.importFailed', { e: errText(err) });
     }
@@ -649,7 +665,13 @@
     lastBlob = { blob, label, edits };
     if (!keep) editMsg = '';
     if (!keep) vs.tattoo.tool = 'design';
-    if (!keep && !loadingProject) project = null;
+    if (!keep && !loadingProject) {
+      project = null;
+      // A new photo starts on «Оригинал» in both the tab and the engine; a saved project brings its own view.
+      section = 'original';
+      vs.view = 'original';
+      current = null; loupeAt = null; hint = null;
+    }
     stall.max = 0;
     const t0 = performance.now();
     try {
@@ -691,7 +713,39 @@
     computeLog[key] = { ms: r.timings.computeMs, algoMs: r.stats.simplify?.ms.total, work: `${r.work.width}×${r.work.height}`, regions: r.stats.simplify?.regions, colors: r.stats.simplify?.colors };
   }
 
+  // One dialog for every question; Esc and the backdrop answer «cancel», focus returns to where it was.
+  type Answer = 'cancel' | 'ok' | 'alt';
+  let ask = $state<{ text: string; ok: string; alt?: string; danger?: boolean } | null>(null);
+  let askBox = $state<HTMLDialogElement>();
+  let answer: ((a: Answer) => void) | null = null, askFocus: HTMLElement | null = null;
+  async function question(q: NonNullable<typeof ask>): Promise<Answer> {
+    answer?.('cancel');
+    askFocus = document.activeElement as HTMLElement | null;
+    ask = q;
+    await tick();
+    askBox?.showModal();
+    return new Promise((res) => (answer = res));
+  }
+  function reply(a: Answer) {
+    const done = answer;
+    answer = null;
+    askBox?.close();
+    ask = null;
+    askFocus?.focus();
+    done?.(a);
+  }
+
+  /** Steps or edits that exist only in memory are not replaced without asking. */
+  async function mayReplace(): Promise<boolean> {
+    if (project || !(chain.length > 1 || chain[0]?.edits)) return true;
+    const a = await question({ text: t('ask.replace'), ok: t('ask.saveOpen'), alt: t('ask.discard') });
+    if (a === 'cancel') return false;
+    if (a === 'ok') { await newProject(); return !!project; }
+    return true;
+  }
+
   async function openSample(url: string, label: string) {
+    if (!(await mayReplace())) return;
     busy = t('busy.loading', { name: label });
     try {
       const res = await fetch(url);
@@ -705,7 +759,7 @@
 
   function onFile(e: Event) {
     const input = e.target as HTMLInputElement, f = input.files?.[0];
-    if (f) void openBlob(f, f.name);
+    if (f) void mayReplace().then((yes) => { if (yes) return openBlob(f, f.name); });
     // The same file again must still fire «change».
     input.value = '';
   }
@@ -1211,7 +1265,7 @@
     {#each projects as p (p.id)}
       <div class="project" class:on={project?.id === p.id}>
         {#if p.thumb}<img src={thumbUrl(p.thumb)} alt="" />{:else}<span class="nothumb"></span>{/if}
-        <button class="inkrow" onclick={() => openProject(p)} disabled={!!busy}><span>{p.name} <span class="muted">· {p.steps.length} {stepsWord(p.steps.length)} · {num(p.bytes / 1048576)} {t('unit.mb')} · {new Date(p.updated).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></span></button>
+        <button class="inkrow" onclick={async () => { if (await mayReplace()) await openProject(p); }} disabled={!!busy}><span>{p.name} <span class="muted">· {p.steps.length} {stepsWord(p.steps.length)} · {num(p.bytes / 1048576)} {t('unit.mb')} · {new Date(p.updated).toLocaleString(i18n.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></span></button>
         <button class="alt" onclick={() => shareProject(p)} aria-label={t('proj.file')} title={t('proj.file')}>⤓</button>
         <button class="alt" onclick={() => removeProject(p)} aria-label={t('proj.delete')} title={t('proj.delete')}>✕</button>
       </div>
@@ -2147,6 +2201,17 @@
       onDone={(e) => void applyEdits(e)} onCancel={() => (editing = false)} />
   {/if}
 
+  {#if ask}
+    <dialog class="ask" bind:this={askBox} oncancel={(e) => { e.preventDefault(); reply('cancel'); }} onclick={(e) => { if (e.target === askBox) reply('cancel'); }} aria-labelledby="ask-text">
+      <p id="ask-text">{ask.text}</p>
+      <div class="row">
+        <button class={ask.danger ? 'danger' : 'primary'} onclick={() => reply('ok')}>{ask.ok}</button>
+        {#if ask.alt}<button onclick={() => reply('alt')}>{ask.alt}</button>{/if}
+        <button onclick={() => reply('cancel')}>{t('ask.cancel')}</button>
+      </div>
+    </dialog>
+  {/if}
+
   {#if intro}
     {@const steps = [['intro.1.title', 'intro.1.text'], ['intro.2.title', 'intro.2.text'], ['intro.3.title', 'intro.3.text'], ...(installed ? [] : [['intro.4.title', 'intro.4.text']])] as Array<[Key, Key]>}
     <div class="scrim" role="presentation" onclick={closeIntro}></div>
@@ -2211,6 +2276,8 @@
     --card: #ffffff;
     --line: #e3e3e0;
     --accent: #c2410c;
+    --on-accent: #fff;
+    --warn: #a14a06;
     --ok: #15803d;
     --bad: #b91c1c;
     --stage: #ececE8;
@@ -2224,8 +2291,10 @@
       --card: #1c1c1f;
       --line: #2c2c30;
       --accent: #fb923c;
+      --on-accent: #1c0d04;
       --ok: #4ade80;
       --bad: #f87171;
+      --warn: #fbbf24;
       --stage: #1c1c1f;
     }
   }
@@ -2284,7 +2353,7 @@
     top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right));
   }
   .fsbar button { min-width: 40px; height: 40px; background: rgba(0, 0, 0, 0.5); color: #fff; border-color: rgba(255, 255, 255, 0.35); }
-  .fsbar button.primary { background: var(--accent); border-color: var(--accent); }
+  .fsbar button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .fsname { flex: 1; min-width: 0; color: #fff; font-weight: 600; text-shadow: 0 1px 2px #000; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fshint { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); bottom: calc(10px + env(safe-area-inset-bottom)); margin: 0; padding: 4px 10px; border-radius: 12px; text-align: center; font-size: 12px; color: #fff; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
   :global(body.noscroll) { overflow: hidden; }
@@ -2308,7 +2377,12 @@
   }
   button:disabled { opacity: 0.5; }
   .chip { font-size: 13px; padding: 4px 9px; }
-  .primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .danger { color: var(--bad); border-color: var(--bad); font-weight: 600; }
+  .ask { width: min(360px, calc(100% - 32px)); background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .ask::backdrop { background: rgba(0, 0, 0, 0.45); }
+  .ask .row { flex-wrap: wrap; }
+  .ask button { min-height: 44px; }
   .tabs { display: flex; gap: 4px; margin-top: 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .tabs::-webkit-scrollbar { display: none; }
   .tabs button { flex: none; padding: 6px 12px !important; }
@@ -2384,7 +2458,7 @@
   .minesearch { width: 100%; margin: 6px 0; }
   .minelist { max-height: 280px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
   .minelist .check { display: flex; align-items: center; margin: 4px 0; font-size: 13px; }
-  .warn { color: #b45309; font-size: 13px; margin: 2px 0; }
+  .warn { color: var(--warn); font-size: 13px; margin: 2px 0; }
   .recipe { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
   .pairs .row { font-size: 13px; }
   .pairs .weak { color: var(--accent); }
@@ -2416,7 +2490,7 @@
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 16px;
     border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); font-weight: 600; cursor: pointer;
   }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .btn.small { min-height: 34px; padding: 0 12px; font-size: 14px; }
   .btn:focus-within, label.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .start .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }

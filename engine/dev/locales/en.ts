@@ -75,6 +75,11 @@ export const en: Record<keyof typeof ru, string> = {
   'chain.back': 'Step back',
   'chain.toOriginal': 'To original',
 
+  'ask.replace': 'The steps and edits of this photo are not saved. Open another one?',
+  'ask.saveOpen': 'Save and open',
+  'ask.discard': 'Open without saving',
+  'ask.cancel': 'Cancel',
+  'ask.commitSize': 'The result will be {w}×{h} px, not {fw}×{fh}. Take it into work?',
   'proj.title': 'Projects',
   'proj.name': 'Name',
   'proj.autosave': 'Saved automatically: «Take into work» steps and section settings.',

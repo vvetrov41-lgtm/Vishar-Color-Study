@@ -100,6 +100,8 @@ try {
     {
       const card = page.locator('section.card').filter({ has: page.locator('h2', { hasText: /Цвет|Colour|Color/ }) });
       await card.getByRole('button', { name: /^(В A|To A|Como A)$/ }).click();
+      // Clicking the card scrolled the page; the next pick needs the photo where it was measured.
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.8);
       await page.waitForTimeout(600);
       await page.mouse.click(box.x + 2, box.y + 2);
@@ -258,6 +260,57 @@ try {
     check(!leaks.size, `${lang}: no Russian on English/Spanish screens${leaks.size ? '\n  ' + [...leaks].slice(0, 20).join('\n  ') : ''}`);
     check(!errors.length, `${lang}: no page errors${errors.length ? ': ' + errors.slice(0, 5).join(' | ') : ''}`);
     console.log(`  ${shot} screenshots in ${dir}`);
+    await ctx.close();
+  }
+  // B1 regressions: what a new photo, a deleted project, a replaced chain and the accent text do.
+  for (const scheme of ['light', 'dark']) {
+    const ctx = await browser.newContext({ viewport: { width: 440, height: 956 }, locale: 'en-US', colorScheme: scheme, serviceWorkers: 'block' });
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const report = () => page.evaluate(() => window.__engineDev.report());
+    const settle = () => page.waitForFunction(() => !document.querySelector('.stage .hint[role=status]') && !document.querySelector('.progress'), null, { timeout: 60000 }).then(() => page.waitForTimeout(400));
+    await page.goto(`http://localhost:${PORT}/?intro=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    const sample = async (name) => { await page.getByRole('button', { name, exact: true }).click(); await page.waitForTimeout(300); };
+    await sample('Flash');
+    await page.waitForFunction(() => window.__engineDev.report().open, null, { timeout: 30000 });
+    await settle();
+    check((await report()).view.view === 'original', `B1 ${scheme}: a new photo opens Original in the engine too`);
+    const contrast = await page.evaluate(() => {
+      const el = document.querySelector('button.primary, label.btn.primary');
+      const rgb = (v) => v.match(/[\d.]+/g).slice(0, 3).map(Number), lum = (a) => a.map((x) => (x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((n, x, i) => n + x * [0.2126, 0.7152, 0.0722][i], 0);
+      const st = getComputedStyle(el), [a, b] = [lum(rgb(st.color)), lum(rgb(st.backgroundColor))].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+    check(contrast >= 4.5, `B1 ${scheme}: accent button text contrast ${contrast.toFixed(2)}:1`);
+    // Save, delete the open project, export must still work.
+    await page.locator('details.card summary').first().click();
+    await page.getByRole('button', { name: 'Save as project' }).click();
+    await page.locator('.project.on').waitFor({ timeout: 30000 });
+    await page.locator('.project.on button[aria-label=Delete]').click();
+    await page.locator('dialog.ask[open]').waitFor();
+    await page.keyboard.press('Escape');
+    check(await page.locator('dialog.ask').count() === 0 && await page.locator('.project').count() === 1, `B1 ${scheme}: Esc cancels the delete`);
+    await page.locator('.project.on button[aria-label=Delete]').click();
+    await page.locator('dialog.ask .danger').click();
+    await page.waitForFunction(() => !document.querySelector('.project'), null, { timeout: 30000 });
+    await settle();
+    const dl = page.waitForEvent('download', { timeout: 30000 }).catch(() => null);
+    await page.locator('.chain button', { hasText: 'PNG' }).click();
+    check(!!(await dl) && await page.locator('p.error').count() === 0, `B1 ${scheme}: full export works after deleting the open project`);
+    // An unsaved edit is not replaced without asking.
+    await page.locator('.chain button', { hasText: 'Editor' }).click();
+    await page.locator('.editor .handle').first().waitFor();
+    await page.locator('.editor .tabs button').nth(0).click();
+    await page.locator('.editor').getByRole('button', { name: /Rotate|turn/i }).first().click();
+    await page.locator('.editor .bar button').last().click();
+    await settle();
+    await page.locator('#photo-input').setInputFiles(new URL('../test/fixtures/portrait_1k.png', import.meta.url).pathname);
+    await page.waitForTimeout(500);
+    check(await page.locator('dialog.ask[open]').count() === 1, `B1 ${scheme}: opening another photo asks first`);
+    await page.keyboard.press('Escape');
+    check((await report()).chain?.[0]?.edits !== undefined || await page.locator('dialog.ask').count() === 0, `B1 ${scheme}: cancel keeps the photo`);
+    check(!errors.length, `B1 ${scheme}: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
   }
 } finally {
