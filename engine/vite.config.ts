@@ -64,12 +64,13 @@ function serviceWorker(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [svelte(), sharedFiles(), serviceWorker()],
   define: {
     __ENGINE_VERSION__: JSON.stringify(version),
+    __IOS_BUILD__: JSON.stringify(mode === 'ios'),
   },
   worker: { format: 'es' },
   build: { target: ['safari16', 'es2022'], sourcemap: false },
-});
+}));

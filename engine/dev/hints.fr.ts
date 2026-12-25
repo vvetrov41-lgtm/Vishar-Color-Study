@@ -11,7 +11,7 @@ export const HINTS_FR: Record<HintKey, [string, string]> = {
   smoothing: ['Lissage', 'Retire le bruit et la texture fine avant l’analyse. « Aucun » prend la photo telle quelle, « fort » ne garde que les grandes masses. S’applique à tous les onglets.'],
   sampleSize: ['Taille d’échantillon', 'Nombre de pixels moyennés par la pipette. 1 px donne le pixel exact, mais sur une photo bruitée la couleur saute. 5×5 convient presque toujours.'],
   'values.levels': ['Niveaux', 'En combien de tons, du clair au foncé, la photo est découpée. 3 à 5 niveaux montrent les grandes masses, 9 et plus conviennent au travail tonal détaillé.'],
-  'values.scale': ['Échelle', 'L* mesure la clarté comme l’œil la voit. luma est la formule de luminance vidéo, celle du Color Study d’origine. La différence se voit sur les bleus et jaunes saturés.'],
+  'values.scale': ['Échelle', 'L* mesure la clarté comme l’œil la voit. luma est la formule de luminance vidéo. La différence se voit sur les bleus et jaunes saturés.'],
   'values.method': ['Seuils', 'Comment sont placées les limites entre niveaux. k-means les adapte à la photo, √count évite de perdre les petites zones foncées, « égaux » découpe l’échelle en parts égales.'],
   'values.brightness': ['Luminosité', 'Déplace toutes les limites vers le clair ou le foncé. Utile quand le niveau foncé a trop mangé.'],
   'values.showHue': ['Montrer la teinte', 'Peint chaque niveau avec la couleur moyenne de la zone au lieu du gris. Tu vois à la fois clarté et couleur.'],

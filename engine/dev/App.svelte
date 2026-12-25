@@ -14,6 +14,7 @@
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
   import { alternatives, brandInkIds, evenTones, GREY_SERIES, INK_BRANDS, inkById, inkMixRecipes, nearestInks, type InkMix } from '../src/core/pigments';
   import { HINTS } from './hints';
+  import { APP_NAME, IOS_BUILD } from '../src/core/appname';
   import { backupProject, laterPerId, isNative, nativeShare } from './native';
   import Editor from './Editor.svelte';
   import Help from './Help.svelte';
@@ -101,7 +102,8 @@
   const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
   const lsSet = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} };
-  let debug = $state(params.get('debug') === '1' || lsGet('vishar.debug') === '1');
+  // The App Store build has no diagnostics at all.
+  let debug = $state(!IOS_BUILD && (params.get('debug') === '1' || lsGet('vishar.debug') === '1'));
   function toggleDebug() { debug = !debug; lsSet('vishar.debug', debug ? '1' : null); }
 
   // Opened from the home screen already: the install step has nothing to say.
@@ -1692,7 +1694,7 @@
   <header class="top">
     <div class="brand">
       <picture><source srcset="v-dark.png" media="(prefers-color-scheme: dark)" /><img src="v-light.png" alt="" width="28" height="28" /></picture>
-      <h1 class="vh">Vishar Color Study</h1>
+      <h1 class="vh">Vishar {APP_NAME}</h1>
     </div>
     {#if opened}
       <button class="icon" onclick={() => travel()} disabled={!histFlags.undo || working} aria-label={t('top.undo')} title={t('top.undo')}>↶</button>
@@ -1806,7 +1808,7 @@
         {#if opened}{@render tipCard()}{/if}
         {#if !opened && needLang}
     <section class="card start langstep">
-      <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>Color Study</span></div>
+      <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>{APP_NAME}</span></div>
       <h2>{t('lang.choose')}</h2>
       <div class="langs">
         {#each LANGS as [l, name]}
@@ -1817,7 +1819,7 @@
     </section>
         {:else if !opened}
     <section class="card start">
-      <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>Color Study</span></div>
+      <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>{APP_NAME}</span></div>
       <figure class="tri">
         <img src="start-sample.webp" alt="" width="800" height="600" />
         <figcaption><span>{t('start.tri.photo')}</span><span>{t('start.tri.tone')}</span><span>{t('start.tri.contour')}</span></figcaption>
@@ -1894,7 +1896,7 @@
       <label class="row"><span>{t('values.brightness')} {@render i('values.brightness')}</span> <b>{vs.values.brightness}</b><input type="range" min="-50" max="50" bind:value={vs.values.brightness} /></label>
       <label class="row check"><input type="checkbox" bind:checked={vs.values.showHue} /> {t('values.showHue')} {@render i('values.showHue')}</label>
       <div class="row">
-        <button class="chip" onclick={compat}>{t('values.compat')}</button> {@render i('values.compat')}
+        {#if !IOS_BUILD}<button class="chip" onclick={compat}>{t('values.compat')}</button> {@render i('values.compat')}{/if}
         <span class="muted">{t('values.tapHint')}{vs.values.highlight >= 0 ? ` · ${t('values.levelN', { n: vs.values.highlight + 1 })}` : ''}</span>
       </div>
       {#if engine}<TonePanel values={vs.values} {engine} viewKey={`${photoGen}|${vs.smoothing}`} disabled={!!busy} bind:pins />{/if}
@@ -2704,7 +2706,7 @@
   <footer>
     <span>{t('footer.offline')}</span>
     <span>{VERSION}</span>
-    <button class="link" onclick={toggleDebug} aria-pressed={debug}>{debug ? t('diag.hide') : t('diag.show')}</button>
+    {#if !IOS_BUILD}<button class="link" onclick={toggleDebug} aria-pressed={debug}>{debug ? t('diag.hide') : t('diag.show')}</button>{/if}
   </footer>
         {/if}
       </div>

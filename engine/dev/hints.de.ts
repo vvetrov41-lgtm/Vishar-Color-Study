@@ -12,7 +12,7 @@ export const HINTS_DE: Record<HintKey, [string, string]> = {
   sampleSize: ['Messfeldgröße', 'Wie viele Pixel die Pipette mittelt. 1 px liefert genau den Pixel, aber in verrauschten Fotos springt die Farbe. 5×5 passt fast immer.'],
 
   'values.levels': ['Stufen', 'In wie viele Töne von hell nach dunkel das Foto geteilt wird. 3–5 Stufen zeigen die großen Massen, 9 und mehr passen für feine Tonarbeit.'],
-  'values.scale': ['Skala', 'L* misst Helligkeit so, wie das Auge sie sieht. luma ist die Video-Helligkeitsformel, die das ursprüngliche Color Study verwendet. Der Unterschied zeigt sich bei satten Blau- und Gelbtönen.'],
+  'values.scale': ['Skala', 'L* misst Helligkeit so, wie das Auge sie sieht. luma ist die Video-Helligkeitsformel. Der Unterschied zeigt sich bei satten Blau- und Gelbtönen.'],
   'values.method': ['Schwellen', 'Wie die Grenzen zwischen den Stufen gesetzt werden. k-means passt sie ans Foto an, √count verhindert, dass kleine dunkle Stellen verloren gehen, «gleich» teilt die Skala in gleiche Stücke.'],
   'values.brightness': ['Helligkeit', 'Verschiebt alle Grenzen heller oder dunkler. Nützlich, wenn die dunkle Stufe zu viel geschluckt hat.'],
   'values.showHue': ['Farbton zeigen', 'Färbt jede Stufe in der mittleren Farbe dieser Fläche statt grau. So siehst du Helligkeit und Farbe zugleich.'],

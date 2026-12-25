@@ -20,7 +20,7 @@
     "test:drawing": "node scripts/drawing-tattoo-check.mjs",
     "test:safearea": "node scripts/safearea-check.mjs",
     "test:edit": "node scripts/edit-check.mjs",
-    "build:ios": "vite build --outDir dist-ios && rm -rf dist-ios/samples dist-ios/sw.js dist-ios/_headers && cap sync ios"
+    "build:ios": "vite build --mode ios --outDir dist-ios && rm -rf dist-ios/samples dist-ios/sw.js dist-ios/_headers && cap sync ios"
   },
   "dependencies": {
     "@capacitor/core": "^9.2.1",

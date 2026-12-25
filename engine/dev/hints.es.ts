@@ -12,7 +12,7 @@ export const HINTS_ES: Record<HintKey, [string, string]> = {
   sampleSize: ['Tamaño de muestra', 'Cuántos píxeles promedia el cuentagotas. 1 px da el píxel exacto, pero en una foto con ruido el color salta. 5×5 sirve casi siempre.'],
 
   'values.levels': ['Niveles', 'En cuántos tonos de claro a oscuro se divide la foto. 3–5 niveles muestran las grandes masas, 9 o más sirven para trabajar el tono en detalle.'],
-  'values.scale': ['Escala', 'L* mide la luminosidad como la ve el ojo. luma es la fórmula de brillo del vídeo, la que usa el Color Study original. La diferencia se nota en azules y amarillos saturados.'],
+  'values.scale': ['Escala', 'L* mide la luminosidad como la ve el ojo. luma es la fórmula de brillo del vídeo. La diferencia se nota en azules y amarillos saturados.'],
   'values.method': ['Umbrales', 'Cómo se colocan los límites entre niveles. k-means los adapta a la foto, √count evita que se pierdan zonas oscuras pequeñas, «iguales» corta la escala en trozos iguales.'],
   'values.brightness': ['Brillo', 'Desplaza todos los límites hacia claro u oscuro. Útil si el nivel oscuro se ha comido demasiado.'],
   'values.showHue': ['Mostrar tono', 'Pinta cada nivel con el color medio de esa zona en lugar de gris. Ves la luminosidad y el color a la vez.'],

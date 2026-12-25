@@ -9,6 +9,7 @@
 // Mirror: the artwork of each page (image, contour, crosses) is mirrored about the page
 // centre; sheet ids and texts stay readable. The map shows the mirrored order.
 
+import { APP_NAME } from './appname';
 import { subFilterRows } from './png';
 import { A4, layoutSheets, sheetWindow, type LayoutOptions, type Orient, type SheetPos, type SheetRect } from './sheets';
 import type { Loop } from './vector';
@@ -335,7 +336,7 @@ export class PrintPdfWriter {
     const Y = (ay: number, h: number) => ph - top - (ay - minY + h) * q;
     const rect = (x: number, y: number, w: number, h: number) => `${pt(X(x, w))} ${pt(Y(y, h))} ${pt(w * q)} ${pt(h * q)} re S`;
     const c: string[] = ['0 g 0 G'];
-    c.push(this.text(o.title ?? 'Vishar Color Study', 15, ph - 15, 14));
+    c.push(this.text(o.title ?? `Vishar ${APP_NAME}`, 15, ph - 15, 14));
     c.push(this.text(`Artwork ${artW.toFixed(1)} x ${artH.toFixed(1)} mm, ${o.sheets.length} sheet(s) A4${o.mirror ? ', mirrored' : ''}`, 15, ph - 22, 10));
     c.push(this.text(`Print at 100 % (actual size).${o.measuredMm && o.measuredMm !== 100 ? ` Printer correction: ${o.measuredMm} mm.` : ''}`, 15, ph - 28, 10));
     let xobjects = '';

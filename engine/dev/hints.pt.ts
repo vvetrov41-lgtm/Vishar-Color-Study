@@ -11,7 +11,7 @@ export const HINTS_PT: Record<HintKey, [string, string]> = {
   smoothing: ['Suavização', 'Remove ruído e textura fina antes da análise. «Nenhuma» usa a foto como está, «forte» mantém só as massas grandes. Vale para todas as abas.'],
   sampleSize: ['Tamanho da amostra', 'Quantos pixels o conta-gotas usa na média. 1 px dá o pixel exato, mas em uma foto com ruído a cor salta. 5×5 serve quase sempre.'],
   'values.levels': ['Níveis', 'Em quantos tons, do claro ao escuro, a foto é dividida. De 3 a 5 níveis mostram as massas grandes; 9 ou mais servem para trabalho tonal detalhado.'],
-  'values.scale': ['Escala', 'L* mede a luminosidade como o olho vê. luma é a fórmula de brilho de vídeo, usada pelo Color Study original. A diferença aparece em azuis e amarelos saturados.'],
+  'values.scale': ['Escala', 'L* mede a luminosidade como o olho vê. luma é a fórmula de brilho de vídeo. A diferença aparece em azuis e amarelos saturados.'],
   'values.method': ['Limiares', 'Como as divisas entre os níveis são colocadas. k-means adapta à foto, √count evita que pequenas áreas escuras se percam, «iguais» corta a escala em partes iguais.'],
   'values.brightness': ['Brilho', 'Move todas as divisas para mais claro ou mais escuro. Útil quando o nível escuro engoliu demais.'],
   'values.showHue': ['Mostrar matiz', 'Pinta cada nível com a cor média daquela área em vez de cinza. Você vê luminosidade e cor ao mesmo tempo.'],

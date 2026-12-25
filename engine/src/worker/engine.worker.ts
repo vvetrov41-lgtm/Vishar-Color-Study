@@ -11,6 +11,7 @@ import { simplify, type SimplifyParams, type SimplifyResult } from '../core/simp
 import { maskToSvg } from '../core/vector';
 import { contrastMap, contrastSimplify } from '../core/contrast';
 import { stencilPdf } from '../core/pdf';
+import { APP_NAME } from '../core/appname';
 import { focusOn, greyTones, PHOTO_SHIFT, pigmentMap, pigmentSimplify } from '../core/pigments';
 import { calibrateImage, calOf, isNeutral, onSkin, skinRgb, skinView } from '../core/skin';
 import { checkLines, designInk, spreadPreview, viewFromDistance, type TattooParams } from '../core/tattoo';
@@ -631,7 +632,7 @@ class Engine {
     if (this.state.view !== 'tattoo' || t.tool !== 'lines' || !this.tat?.ink) throw new Error('трафарет делается во вкладке Тату → Линии');
     const t0 = now(), ink = this.tat.ink, gray = new Uint8Array(ink.length);
     for (let i = 0; i < ink.length; i++) gray[i] = ink[i] ? 0 : 255;
-    const s = await stencilPdf(gray, r.w, r.h, { widthCm: t.widthCm, mirror: t.lines.mirror, label: 'Vishar Color Study stencil' });
+    const s = await stencilPdf(gray, r.w, r.h, { widthCm: t.widthCm, mirror: t.lines.mirror, label: `Vishar ${APP_NAME} stencil` });
     const res: StencilExport = { pdf: s.pdf, pageMm: s.pageMm, designMm: s.designMm, ms: round1(now() - t0) };
     return Comlink.transfer(res, [s.pdf.buffer]);
   }

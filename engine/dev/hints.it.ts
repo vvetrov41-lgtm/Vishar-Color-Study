@@ -11,7 +11,7 @@ export const HINTS_IT: Record<HintKey, [string, string]> = {
   smoothing: ['Sfumatura del rumore', 'Toglie rumore e texture fine prima dell’analisi. «Nessuna» prende la foto com’è, «forte» tiene solo le grandi masse. Vale per tutte le schede.'],
   sampleSize: ['Dimensione campione', 'Quanti pixel media il contagocce. 1 px dà il pixel esatto, ma su una foto rumorosa il colore salta. 5×5 va quasi sempre bene.'],
   'values.levels': ['Livelli', 'In quanti toni, dal chiaro allo scuro, si divide la foto. 3–5 livelli mostrano le grandi masse, 9 e più servono al lavoro tonale di dettaglio.'],
-  'values.scale': ['Scala', 'L* misura la chiarezza come la vede l’occhio. luma è la formula di luminanza video, quella del Color Study originale. La differenza si vede su blu e gialli saturi.'],
+  'values.scale': ['Scala', 'L* misura la chiarezza come la vede l’occhio. luma è la formula di luminanza video. La differenza si vede su blu e gialli saturi.'],
   'values.method': ['Soglie', 'Come si piazzano i confini tra i livelli. k-means li adatta alla foto, √count evita di perdere le piccole zone scure, «uguali» taglia la scala in parti uguali.'],
   'values.brightness': ['Luminosità', 'Sposta tutti i confini verso il chiaro o lo scuro. Utile quando il livello scuro ha mangiato troppo.'],
   'values.showHue': ['Mostra tinta', 'Colora ogni livello con il colore medio della zona invece del grigio. Vedi insieme chiarezza e colore.'],
