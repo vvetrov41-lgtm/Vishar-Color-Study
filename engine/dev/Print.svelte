@@ -43,7 +43,10 @@
     PRINT_STRINGS[i18n.lang][key].replace(/\{(\w+)\}/g, (m, k) => (p[k] != null ? String(p[k]) : m));
 
   const s = $derived(settings ?? DEFAULT_PRINT);
-  const widthMm = $derived(widthCm * 10);
+  /** Two fingers on the sheets size the print: the width under the fingers, stored when they lift. */
+  let pinch = $state<{ cm: number; from: number } | null>(null);
+  const shownCm = $derived(pinch?.cm ?? widthCm);
+  const widthMm = $derived(shownCm * 10);
   const frame = $derived(editedSize(sourceW, sourceH, edits));
   const heightMm = $derived((widthMm * frame[1]) / frame[0]);
 
@@ -79,12 +82,13 @@
 
   // Crop or turn since the positions were stored: keep the scale and the places.
   $effect(() => {
-    if (!(sourceW > 0 && sourceH > 0 && widthMm > 0)) return;
-    const next = followEdits($state.snapshot(s) as PrintSettings, $state.snapshot(edits) as PhotoEdits, sourceW, sourceH, widthMm, ruler);
+    const stored = widthCm * 10;
+    if (!(sourceW > 0 && sourceH > 0 && stored > 0)) return;
+    const next = followEdits($state.snapshot(s) as PrintSettings, $state.snapshot(edits) as PhotoEdits, sourceW, sourceH, stored, ruler);
     if (!next) return;
     untrack(() => {
       onsettings(next.settings);
-      if (Math.abs(next.widthMm - widthMm) > 1e-6) onwidth(next.widthMm / 10);
+      if (Math.abs(next.widthMm - stored) > 1e-6) onwidth(next.widthMm / 10);
     });
   });
 
@@ -155,7 +159,7 @@
     if (c !== current) set(c);
   }
 
-  // --- stage camera: pinch and wheel change the view only, never the width
+  // --- stage: the wheel and a one-finger drag move the view; two fingers change the printed width
 
   let cw = $state(0), ch = $state(0);
   let cam = $state({ z: 1, dx: 0, dy: 0 });
@@ -173,7 +177,9 @@
   let frozen = $state<ReturnType<typeof bounds> | null>(null);
   const box = $derived.by(() => {
     const b = frozen ?? bounds();
-    return { x: b.x + (b.w * (1 - 1 / cam.z)) / 2 + cam.dx, y: b.y + (b.h * (1 - 1 / cam.z)) / 2 + cam.dy, w: b.w / cam.z, h: b.h / cam.z };
+    // While sizing, the view stays put around the middle of the artwork, so it is the picture that grows.
+    const grow = pinch ? (pinch.cm - pinch.from) * 5 : 0;
+    return { x: b.x + (b.w * (1 - 1 / cam.z)) / 2 + cam.dx + grow, y: b.y + (b.h * (1 - 1 / cam.z)) / 2 + cam.dy + (grow * frame[1]) / frame[0], w: b.w / cam.z, h: b.h / cam.z };
   });
   /** CSS px per artwork mm. */
   const scale = $derived(cw > 0 && ch > 0 ? Math.min(cw / box.w, ch / box.h) : 1);
@@ -182,12 +188,12 @@
   type Gesture =
     | { t: 'sheet'; i: number; x: number; y: number; sx: number; sy: number; moved: boolean }
     | { t: 'pan'; x: number; y: number; dx: number; dy: number }
-    | { t: 'pinch'; d: number; z: number; mx: number; my: number; dx: number; dy: number };
+    | { t: 'size'; d: number; cm: number; moved: boolean };
   let gesture: Gesture | null = null;
 
-  const two = () => {
+  const apart = () => {
     const [a, b] = [...pointers.values()];
-    return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 };
+    return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
   };
   function down(e: PointerEvent) {
     if (e.button > 0 || !svg) return;
@@ -195,8 +201,9 @@
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     frozen ??= bounds();
     if (pointers.size === 2) {
+      // A sheet being dragged by the first finger goes back: this is a resize now.
       drag = null;
-      gesture = { t: 'pinch', ...two(), z: cam.z, dx: cam.dx, dy: cam.dy };
+      gesture = busy ? null : { t: 'size', d: apart(), cm: widthCm, moved: false };
       return;
     }
     if (pointers.size > 2) return;
@@ -217,10 +224,13 @@
     if (!pointers.has(e.pointerId) || !gesture) return;
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     const g = gesture;
-    if (g.t === 'pinch') {
+    if (g.t === 'size') {
       if (pointers.size < 2) return;
-      const n = two();
-      cam = { z: Math.min(8, Math.max(1, (g.z * n.d) / g.d)), dx: g.dx - (n.mx - g.mx) / scale, dy: g.dy - (n.my - g.my) / scale };
+      const d = apart();
+      // Two fingers resting do not round a typed width.
+      if (!g.moved && Math.abs(d - g.d) < 8) return;
+      g.moved = true;
+      pinch = { cm: Math.min(200, Math.max(1, Math.round((g.cm * d * 2) / g.d) / 2)), from: g.cm };
     } else if (g.t === 'pan') {
       cam = { z: cam.z, dx: g.dx - (e.clientX - g.x) / scale, dy: g.dy - (e.clientY - g.y) / scale };
     } else {
@@ -236,6 +246,11 @@
   function up(e: PointerEvent) {
     if (!pointers.delete(e.pointerId)) return;
     if (gesture?.t === 'sheet' && drag && e.type === 'pointerup') move(drag.i, drag.x, drag.y);
+    // Lifting either finger keeps the size; a cancelled touch drops it.
+    if (gesture?.t === 'size') {
+      if (pinch && e.type === 'pointerup' && pinch.cm !== widthCm) onwidth(pinch.cm);
+      pinch = null;
+    }
     drag = null;
     gesture = null;
     if (!pointers.size) frozen = null;
@@ -351,6 +366,9 @@
     {#if cam.z !== 1 || cam.dx !== 0 || cam.dy !== 0}
       <button class="fit" onclick={() => (cam = { z: 1, dx: 0, dy: 0 })}>{tp('fit')}</button>
     {/if}
+    {#if pinch}
+      <p class="sizing" role="status">{tp('size', { w: num(shownCm), h: num(heightMm / 10), n: planned ? planned.length : '—' })}</p>
+    {/if}
   {:else}
     <p class="hintline" role="status">{previewError || (planned ? tp('loading') : tp('tooMany'))}</p>
   {/if}
@@ -361,10 +379,11 @@
   <h2>{tp('title')}</h2>
   <label class="field">
     <span>{tp('width')}</span>
-    <input type="number" inputmode="decimal" min="1" max="200" step="0.5" value={Math.round(widthCm * 100) / 100} disabled={!!busy}
+    <input type="number" inputmode="decimal" min="1" max="200" step="0.5" value={Math.round(shownCm * 100) / 100} disabled={!!busy}
       onchange={(e) => numberField(e.currentTarget, 1, 200, widthCm, onwidth)} />
   </label>
-  <p class="muted" data-testid="size">{tp('size', { w: num(widthCm), h: num(heightMm / 10), n: planned ? planned.length : '—' })}</p>
+  <p class="muted" data-testid="size">{tp('size', { w: num(shownCm), h: num(heightMm / 10), n: planned ? planned.length : '—' })}</p>
+  <p class="muted">{tp('pinch')}</p>
   {#if !planned}<p class="warn" role="alert">{tp('tooMany')}</p>{/if}
 
   <fieldset disabled={!!busy}>
@@ -478,6 +497,7 @@
   .sheet text { fill: #111; font-weight: 600; font-family: system-ui, sans-serif; }
   .sheet.on text { fill: #fff; }
   .fit { position: absolute; right: 8px; bottom: 8px; }
+  .sizing { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); margin: 0; padding: 8px 14px; border-radius: 16px; background: rgba(0, 0, 0, 0.75); color: #fff; font-weight: 600; text-align: center; pointer-events: none; }
   .hintline { color: var(--muted); padding: 16px; text-align: center; }
   .print-panel { box-sizing: border-box; min-width: 0; padding: 12px; color: var(--fg); overflow-y: auto; overflow-wrap: anywhere; }
   .print-panel h2 { font-size: 17px; margin: 0 0 8px; }

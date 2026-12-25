@@ -12,7 +12,7 @@ const ru = {
   failed: 'Не получилось: {e}', tooMany: 'Слишком много листов. Уменьши ширину.',
   note: 'Лист двигается, рисунок остаётся целым. Печатай в масштабе 100 % и проверь линейку на первой странице.',
   pngNote: 'PNG: 300 dpi. Если программа печати игнорирует это, выбери размер 100 % вручную.',
-  stage: 'Листы поверх рисунка', fit: 'Вписать', loading: 'Загружаем рисунок…',
+  stage: 'Листы поверх рисунка', fit: 'Вписать', pinch: 'Два пальца на листах меняют ширину: развести — больше, свести — меньше.', loading: 'Загружаем рисунок…',
 };
 export type PrintKey = keyof typeof ru;
 const en: Record<PrintKey, string> = {
@@ -28,7 +28,7 @@ const en: Record<PrintKey, string> = {
   failed: 'Failed: {e}', tooMany: 'Too many sheets. Reduce the width.',
   note: 'The sheet moves; the artwork stays whole. Print at 100% and check the ruler on the first page.',
   pngNote: 'PNG: 300 dpi. If your print app ignores that, set the size to 100% by hand.',
-  stage: 'Sheets over the artwork', fit: 'Fit', loading: 'Loading the artwork…',
+  stage: 'Sheets over the artwork', fit: 'Fit', pinch: 'Two fingers on the sheets change the width: spread for larger, pinch for smaller.', loading: 'Loading the artwork…',
 };
 const es: Record<PrintKey, string> = {
   title: 'Imprimir A4 1:1', width: 'Ancho del dibujo, cm', size: '{w} × {h} cm · hojas A4: {n}',
@@ -43,7 +43,7 @@ const es: Record<PrintKey, string> = {
   failed: 'No se pudo: {e}', tooMany: 'Demasiadas hojas. Reduce el ancho.',
   note: 'La hoja se mueve; el dibujo queda intacto. Imprime al 100 % y comprueba la regla de la primera página.',
   pngNote: 'PNG: 300 ppp. Si la app de impresión lo ignora, elige tamaño 100 % a mano.',
-  stage: 'Hojas sobre el dibujo', fit: 'Ajustar', loading: 'Cargando el dibujo…',
+  stage: 'Hojas sobre el dibujo', fit: 'Ajustar', pinch: 'Dos dedos sobre las hojas cambian el ancho: sepáralos para agrandar, júntalos para reducir.', loading: 'Cargando el dibujo…',
 };
 const tr: Record<PrintKey, string> = {
   title: 'A4 1:1 yazdır', width: 'Resim genişliği, cm', size: '{w} × {h} cm · A4 sayfa: {n}',
@@ -58,7 +58,7 @@ const tr: Record<PrintKey, string> = {
   failed: 'Olmadı: {e}', tooMany: 'Çok fazla sayfa. Genişliği azalt.',
   note: 'Sayfa hareket eder, resim bütün kalır. %100 ölçekle yazdır ve ilk sayfadaki cetveli kontrol et.',
   pngNote: 'PNG: 300 dpi. Yazdırma uygulaması bunu yok sayarsa boyutu elle %100 yap.',
-  stage: 'Resmin üzerinde sayfalar', fit: 'Sığdır', loading: 'Resim yükleniyor…',
+  stage: 'Resmin üzerinde sayfalar', fit: 'Sığdır', pinch: 'Sayfalarda iki parmak genişliği değiştirir: açınca büyür, kıstırınca küçülür.', loading: 'Resim yükleniyor…',
 };
 const de: Record<PrintKey, string> = {
   title: 'A4 im Maßstab 1:1 drucken', width: 'Motivbreite, cm', size: '{w} × {h} cm · A4-Blätter: {n}',
@@ -73,6 +73,6 @@ const de: Record<PrintKey, string> = {
   failed: 'Fehlgeschlagen: {e}', tooMany: 'Zu viele Blätter. Breite verringern.',
   note: 'Das Blatt bewegt sich, das Motiv bleibt ganz. Mit 100 % drucken und das Lineal auf der ersten Seite prüfen.',
   pngNote: 'PNG: 300 dpi. Ignoriert die Druck-App das, stelle die Größe von Hand auf 100 %.',
-  stage: 'Blätter über dem Motiv', fit: 'Einpassen', loading: 'Motiv wird geladen…',
+  stage: 'Blätter über dem Motiv', fit: 'Einpassen', pinch: 'Zwei Finger auf den Blättern ändern die Breite: spreizen vergrößert, zusammenziehen verkleinert.', loading: 'Motiv wird geladen…',
 };
 export const PRINT_STRINGS = { ru, en, es, tr, de };
