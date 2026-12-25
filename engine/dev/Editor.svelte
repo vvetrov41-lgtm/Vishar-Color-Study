@@ -2,7 +2,7 @@
   // Photo editor sheet: crop with aspect presets, 90° turns and mirror, colour sliders and
   // filters. Shows the whole photo (turned and corrected by the engine) with the crop frame
   // on top; nothing is applied until «Done», and the file itself is never changed.
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import type { EngineClient, EditPreview } from '../src/client';
   import {
     ADJUSTMENTS, ASPECTS, aspectRatio, dragCrop, editedSize, FILTERS, fitAspect, flipEdits, NO_EDITS, normalizeEdits, rotateEdits,
@@ -149,13 +149,26 @@
     })();
   });
 
+  // A modal sheet: the focus moves in, and the app behind it cannot be reached until it closes.
+  let sheet: HTMLDivElement;
+  onMount(() => {
+    // Everything beside the sheet and beside its parents: the file inputs live outside the app's box.
+    const behind: HTMLElement[] = [];
+    for (let el: HTMLElement = sheet; el !== document.body && el.parentElement; el = el.parentElement) {
+      for (const n of el.parentElement.children) if (n !== el && n instanceof HTMLElement && !n.inert) behind.push(n);
+    }
+    for (const n of behind) n.inert = true;
+    sheet.focus({ preventScroll: true });
+    return () => { for (const n of behind) n.inert = false; };
+  });
+
   function done() { onDone(normalizeEdits($state.snapshot(e))); }
   function key(ev: KeyboardEvent) { if (ev.key === 'Escape') onCancel(); }
 </script>
 
 <svelte:window onkeydown={key} />
 
-<div class="editor" role="dialog" aria-modal="true" aria-label={t('edit.title')}>
+<div class="editor" bind:this={sheet} tabindex="-1" role="dialog" aria-modal="true" aria-label={t('edit.title')}>
   <div class="bar">
     <button onclick={onCancel}>{t('edit.cancel')}</button>
     <span class="title">{t('edit.title')}</span>
@@ -246,6 +259,7 @@
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
+  .editor:focus { outline: none; }
   .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
   .title { flex: 1; text-align: center; font-weight: 600; }
   .area { position: relative; flex: 1 1 auto; min-height: 200px; touch-action: none; }
@@ -280,4 +294,16 @@
   .filter img, .filter .ph { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: #2c2c30; display: block; }
   .before { touch-action: none; user-select: none; -webkit-user-select: none; }
   .foot .muted { margin: 0 0 0 auto; }
+  /* A phone on its side: photo left, controls right, so neither is squeezed into a strip. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .editor { display: grid; grid-template: 'bar bar' auto 'area panel' minmax(0, 1fr) / minmax(0, 1fr) min(46%, 340px); }
+    .bar { grid-area: bar; padding-block: 4px; }
+    .area { grid-area: area; min-height: 0; }
+    .panel { grid-area: panel; max-height: none; min-height: 0; border-top: none; border-left: 1px solid #2c2c30; }
+    /* The column is narrow: let the range shrink instead of pushing the value off screen. */
+    .slider { grid-template-columns: minmax(0, 7.8em) minmax(0, 1fr) 4.8em; gap: 6px; font-size: 13px; }
+    .slider span { overflow-wrap: anywhere; }
+    .slider input { min-width: 0; }
+    .seg.tabs button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; font-size: 13px; }
+  }
 </style>

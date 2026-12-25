@@ -15,6 +15,10 @@
   } from './print';
 
   interface Props {
+    /** Holds the photo for one export; call the result when it is over. */
+    lock(): () => void;
+    /** Something else is working on the photo: no export now. */
+    locked: boolean;
     preview(): Promise<Blob>;
     full(): Promise<Blob>;
     widthCm: number;
@@ -37,7 +41,7 @@
     /** A short tip shown above the print settings. */
     tip?: Snippet;
   }
-  let { preview, full, widthCm, onwidth, edits, sourceW, sourceH, viewKey, settings, onsettings, save, fullWidth, tagScene, tip }: Props = $props();
+  let { lock, locked, preview, full, widthCm, onwidth, edits, sourceW, sourceH, viewKey, settings, onsettings, save, fullWidth, tagScene, tip }: Props = $props();
 
   const tp = (key: PrintKey, p: Record<string, string | number> = {}) =>
     PRINT_STRINGS[i18n.lang][key].replace(/\{(\w+)\}/g, (m, k) => (p[k] != null ? String(p[k]) : m));
@@ -296,7 +300,8 @@
   $effect(() => () => abort?.abort());
 
   async function run(kind: 'pdf' | 'one' | 'all') {
-    if (busy || !planned) return;
+    if (busy || locked || !planned) return;
+    const release = lock();
     const ctl = (abort = new AbortController());
     // Everything is taken now: later taps do not change a running export.
     const job: ExportJob = {
@@ -344,6 +349,7 @@
       bm?.close();
       busy = null;
       abort = null;
+      release();
     }
   }
   async function again() {
@@ -460,10 +466,10 @@
   <p class="muted" data-testid="ppi">{tp('ppi', { n: Math.round(ppi) })}</p>
   {#if ppi < LOW_PPI}<p class="warn" role="alert">{tp('low')}</p>{/if}
 
-  <button class="wide primary" disabled={!!busy || !planned} onclick={() => run('pdf')}>{tp('pdf')}{planned ? ` · ${planned.length}` : ''}</button>
+  <button class="wide primary" disabled={!!busy || locked || !planned} onclick={() => run('pdf')}>{tp('pdf')}{planned ? ` · ${planned.length}` : ''}</button>
   <div class="seg">
-    <button disabled={!!busy || !sheets[sel]} onclick={() => run('one')}>{tp('pngOne', { id: sheets[sel]?.id ?? '' })}</button>
-    <button disabled={!!busy || !planned} onclick={() => run('all')}>{tp('pngAll')}</button>
+    <button disabled={!!busy || locked || !sheets[sel]} onclick={() => run('one')}>{tp('pngOne', { id: sheets[sel]?.id ?? '' })}</button>
+    <button disabled={!!busy || locked || !planned} onclick={() => run('all')}>{tp('pngAll')}</button>
   </div>
   {#if busy}
     <div class="busy">

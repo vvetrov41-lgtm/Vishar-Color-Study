@@ -37,7 +37,7 @@ try {
     await settle();
     const mode = (n) => page.locator('.modes button').nth(n);
     const current = () => page.evaluate(() => [...document.querySelectorAll('.modes button')].findIndex((b) => b.getAttribute('aria-current') === 'page'));
-    const STUDY = 1, TATTOO = 3, PRINT = 4;
+    const STUDY = 2, TATTOO = 4, PRINT = 5;
     const sliders = () => page.locator('.body .controls input[type=range]').evaluateAll((n) => n.map((x) => x.value));
     const style = () => page.locator('.body .controls .seg:not(.wrap) button.active').first().innerText();
     const setRange = (k, v) => page.locator('.body .controls input[type=range]').nth(k).evaluate((el, x) => { el.value = x; el.dispatchEvent(new Event('input', { bubbles: true })); }, String(v));
