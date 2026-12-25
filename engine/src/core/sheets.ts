@@ -1,4 +1,4 @@
-// A4 sheet geometry for printing at 1:1 (B7). Pure TypeScript, no DOM.
+// Sheet geometry for printing at 1:1 (B7), A4 or US Legal. Pure TypeScript, no DOM.
 //
 // Sheets move over the artwork; the artwork itself stays whole. Sheet rectangles are the
 // printable area (margins excluded), in mm relative to the artwork's top-left corner.
@@ -12,7 +12,12 @@
 
 import { applyAffine, editedSize, editTransform, type Affine, type PhotoEdits } from './edit';
 
-export const A4 = { w: 210, h: 297 } as const;
+/** The only place that knows the physical paper sizes (mm, portrait). US Legal is 8.5 × 14 in. */
+export const PAPERS = {
+  a4: { w: 210, h: 297, name: 'A4' },
+  legal: { w: 215.9, h: 355.6, name: 'US Legal' },
+} as const;
+export type PaperSize = keyof typeof PAPERS;
 export const MAX_SHEETS = 200;
 
 export type Orient = 'portrait' | 'landscape';
@@ -29,6 +34,8 @@ export interface SheetRect extends SheetPos {
 }
 
 export interface LayoutOptions {
+  /** Default 'a4'. */
+  paper?: PaperSize;
   /** Default 'auto': the orientation with fewer sheets; a tie picks portrait. */
   orient?: Orient | 'auto';
   /** Printer margin on each side, mm. Default 5. */
@@ -46,8 +53,10 @@ function need(name: string, v: number): void {
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
-function paperSize(o: Orient): [number, number] {
-  return o === 'portrait' ? [A4.w, A4.h] : [A4.h, A4.w];
+/** [width, height] of the paper as it lies, mm. */
+export function paperMm(o: Orient, paper: PaperSize = 'a4'): [number, number] {
+  const { w, h } = PAPERS[paper];
+  return o === 'portrait' ? [w, h] : [h, w];
 }
 
 /** Row letters A..Z, AA.. (bijective base 26) and column number from 1. */
@@ -93,7 +102,7 @@ export function layoutSheets(widthMm: number, heightMm: number, options: LayoutO
   let best: Layout | undefined;
   let lastError: unknown;
   for (const o of candidates) {
-    const [pw, ph] = paperSize(o);
+    const [pw, ph] = paperMm(o, options.paper);
     let xs: number[], ys: number[];
     try {
       xs = axisStarts(widthMm, pw, margin, overlap);

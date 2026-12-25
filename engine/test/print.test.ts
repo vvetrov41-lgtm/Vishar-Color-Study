@@ -55,3 +55,27 @@ describe('print planning (B11)', () => {
     expect(printFrame(6048, 8064, 254)).toEqual({ w: 3000, h: 4000 });
   });
 });
+
+describe('paper size: A4 and US Legal', () => {
+  it('old settings stay A4 and only Legal is stored', () => {
+    expect(normalizePrint({})).toEqual(DEFAULT_PRINT);
+    expect('paper' in normalizePrint({ paper: 'a4' })).toBe(false);
+    expect('paper' in normalizePrint({ paper: 'letter' })).toBe(false);
+    expect(normalizePrint({ paper: 'legal' }).paper).toBe('legal');
+  });
+  it.each([
+    ['a4', 'portrait', 200, 287], ['a4', 'landscape', 287, 200],
+    ['legal', 'portrait', 205.9, 345.6], ['legal', 'landscape', 345.6, 205.9],
+  ] as const)('%s %s: printable area', (paper, orient, w, h) => {
+    for (const mode of ['auto', 'one'] as const) {
+      const [sheet] = planSheets({ ...DEFAULT_PRINT, mode, orient, ...(paper === 'legal' ? { paper } : {}) }, 100, 80);
+      expect([sheet.w, sheet.h].map((v) => +v.toFixed(6))).toEqual([w, h]);
+    }
+  });
+  it('a taller sheet needs fewer of them, with the same overlap', () => {
+    const a4 = planSheets(DEFAULT_PRINT, 200, 330), legal = planSheets({ ...DEFAULT_PRINT, paper: 'legal' }, 200, 330);
+    expect([a4.length, legal.length]).toEqual([2, 1]);
+    const two = planSheets({ ...DEFAULT_PRINT, paper: 'legal', orient: 'portrait' }, 200, 500);
+    expect(two[0].y + two[0].h - two[1].y).toBeCloseTo(10, 6);
+  });
+});

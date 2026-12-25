@@ -36,13 +36,15 @@ export interface ViewState {
   print?: PrintSettings;
 }
 
-/** How the artwork is laid out on A4 sheets. The printer correction is per device and is not here. */
+/** How the artwork is laid out on paper sheets. The printer correction is per device and is not here. */
 export interface PrintSettings {
   mode: 'auto' | 'manual' | 'one';
   orient: 'auto' | Orient;
   marginMm: number;
   overlapMm: number;
   mirror: boolean;
+  /** Absent = A4, so settings saved before there was a choice stay as they are. */
+  paper?: 'legal';
   /** Hand-placed sheets ('manual' and 'one'): top-left of the printable area, artwork mm. */
   sheets: { x: number; y: number; orient: Orient }[];
   /** The frame the positions refer to, so a later crop or turn keeps them on the same spot. */

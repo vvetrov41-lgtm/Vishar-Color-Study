@@ -1,6 +1,6 @@
 // Texts of the Print section (B11). Russian defines the keys; the others must have them all.
 const ru = {
-  title: 'Печать A4 1:1', width: 'Ширина рисунка, см', size: '{w} × {h} см · листов A4: {n}',
+  title: 'Печать 1:1', width: 'Ширина рисунка, см', paper: 'Бумага', size: '{w} × {h} см · листов {paper}: {n}',
   layout: 'Раскладка', one: 'Один лист', all: 'На все листы', reset: 'Вернуть авто-раскладку',
   orient: 'Ориентация', auto: 'Авто', portrait: 'Портрет', landscape: 'Альбом',
   overlap: 'Перекрытие, мм', margin: 'Поля принтера, мм', more: 'Дополнительно', mirror: 'Зеркально',
@@ -16,7 +16,7 @@ const ru = {
 };
 export type PrintKey = keyof typeof ru;
 const en: Record<PrintKey, string> = {
-  title: 'Print A4 1:1', width: 'Artwork width, cm', size: '{w} × {h} cm · A4 sheets: {n}',
+  title: 'Print 1:1', width: 'Artwork width, cm', paper: 'Paper size', size: '{w} × {h} cm · {paper} sheets: {n}',
   layout: 'Layout', one: 'One sheet', all: 'All sheets', reset: 'Back to automatic layout',
   orient: 'Orientation', auto: 'Auto', portrait: 'Portrait', landscape: 'Landscape',
   overlap: 'Overlap, mm', margin: 'Printer margin, mm', more: 'More', mirror: 'Mirror',
@@ -31,7 +31,7 @@ const en: Record<PrintKey, string> = {
   stage: 'Sheets over the artwork', fit: 'Fit', pinch: 'Two fingers on the sheets change the width: spread for larger, pinch for smaller.', loading: 'Loading the artwork…',
 };
 const es: Record<PrintKey, string> = {
-  title: 'Imprimir A4 1:1', width: 'Ancho del dibujo, cm', size: '{w} × {h} cm · hojas A4: {n}',
+  title: 'Imprimir 1:1', width: 'Ancho del dibujo, cm', paper: 'Tamaño de papel', size: '{w} × {h} cm · hojas {paper}: {n}',
   layout: 'Distribución', one: 'Una hoja', all: 'Todas las hojas', reset: 'Volver a automático',
   orient: 'Orientación', auto: 'Auto', portrait: 'Vertical', landscape: 'Horizontal',
   overlap: 'Solape, mm', margin: 'Margen de impresora, mm', more: 'Más', mirror: 'Espejo',
@@ -46,7 +46,7 @@ const es: Record<PrintKey, string> = {
   stage: 'Hojas sobre el dibujo', fit: 'Ajustar', pinch: 'Dos dedos sobre las hojas cambian el ancho: sepáralos para agrandar, júntalos para reducir.', loading: 'Cargando el dibujo…',
 };
 const tr: Record<PrintKey, string> = {
-  title: 'A4 1:1 yazdır', width: 'Resim genişliği, cm', size: '{w} × {h} cm · A4 sayfa: {n}',
+  title: '1:1 yazdır', width: 'Resim genişliği, cm', paper: 'Kâğıt boyutu', size: '{w} × {h} cm · {paper} sayfa: {n}',
   layout: 'Yerleşim', one: 'Tek sayfa', all: 'Tüm sayfalar', reset: 'Otomatik yerleşime dön',
   orient: 'Yön', auto: 'Otomatik', portrait: 'Dikey', landscape: 'Yatay',
   overlap: 'Bindirme, mm', margin: 'Yazıcı kenar boşluğu, mm', more: 'Daha fazla', mirror: 'Aynalı',
@@ -61,7 +61,7 @@ const tr: Record<PrintKey, string> = {
   stage: 'Resmin üzerinde sayfalar', fit: 'Sığdır', pinch: 'Sayfalarda iki parmak genişliği değiştirir: açınca büyür, kıstırınca küçülür.', loading: 'Resim yükleniyor…',
 };
 const de: Record<PrintKey, string> = {
-  title: 'A4 im Maßstab 1:1 drucken', width: 'Motivbreite, cm', size: '{w} × {h} cm · A4-Blätter: {n}',
+  title: 'Im Maßstab 1:1 drucken', width: 'Motivbreite, cm', paper: 'Papierformat', size: '{w} × {h} cm · Blätter {paper}: {n}',
   layout: 'Anordnung', one: 'Ein Blatt', all: 'Alle Blätter', reset: 'Zurück zur automatischen Anordnung',
   orient: 'Ausrichtung', auto: 'Auto', portrait: 'Hochformat', landscape: 'Querformat',
   overlap: 'Überlappung, mm', margin: 'Druckerrand, mm', more: 'Mehr', mirror: 'Spiegeln',
@@ -76,9 +76,9 @@ const de: Record<PrintKey, string> = {
   stage: 'Blätter über dem Motiv', fit: 'Einpassen', pinch: 'Zwei Finger auf den Blättern ändern die Breite: spreizen vergrößert, zusammenziehen verkleinert.', loading: 'Motiv wird geladen…',
 };
 const pt: Record<PrintKey, string> = {
-  title: 'Imprimir A4 1:1',
+  title: 'Imprimir 1:1',
   width: 'Largura da arte, cm',
-  size: '{w} × {h} cm · folhas A4: {n}',
+  paper: 'Tamanho do papel', size: '{w} × {h} cm · folhas {paper}: {n}',
   layout: 'Layout',
   one: 'Uma folha',
   all: 'Todas as folhas',
@@ -121,9 +121,9 @@ const pt: Record<PrintKey, string> = {
   loading: 'Carregando a arte…',
 };
 const ko: Record<PrintKey, string> = {
-  title: 'A4 1:1 인쇄',
+  title: '1:1 인쇄',
   width: '그림 너비(cm)',
-  size: '{w} × {h} cm · A4 {n}장',
+  paper: '용지 크기', size: '{w} × {h} cm · {paper} {n}장',
   layout: '배치',
   one: '한 장',
   all: '모든 용지',
@@ -166,9 +166,9 @@ const ko: Record<PrintKey, string> = {
   loading: '그림 불러오는 중…',
 };
 const ja: Record<PrintKey, string> = {
-  title: 'A4原寸印刷',
+  title: '原寸印刷',
   width: '画像の幅（cm）',
-  size: '{w} × {h} cm · A4 {n}枚',
+  paper: '用紙サイズ', size: '{w} × {h} cm · {paper} {n}枚',
   layout: '配置',
   one: '1枚',
   all: '全ページ',
@@ -211,9 +211,9 @@ const ja: Record<PrintKey, string> = {
   loading: '画像を読み込み中…',
 };
 const fr: Record<PrintKey, string> = {
-  title: 'Imprimer en A4 1:1',
+  title: 'Imprimer en 1:1',
   width: 'Largeur du visuel, cm',
-  size: '{w} × {h} cm · feuilles A4 : {n}',
+  paper: 'Format du papier', size: '{w} × {h} cm · feuilles {paper} : {n}',
   layout: 'Disposition',
   one: 'Une feuille',
   all: 'Toutes les feuilles',
@@ -256,9 +256,9 @@ const fr: Record<PrintKey, string> = {
   loading: 'Chargement du visuel…',
 };
 const it: Record<PrintKey, string> = {
-  title: 'Stampa A4 1:1',
+  title: 'Stampa 1:1',
   width: 'Larghezza immagine, cm',
-  size: '{w} × {h} cm · fogli A4: {n}',
+  paper: 'Formato carta', size: '{w} × {h} cm · fogli {paper}: {n}',
   layout: 'Disposizione',
   one: 'Un foglio',
   all: 'Tutti i fogli',

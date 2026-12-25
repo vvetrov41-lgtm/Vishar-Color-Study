@@ -15,6 +15,7 @@
     "test:full": "node scripts/full-export-check.mjs",
     "test:ui": "node scripts/ui-check.mjs",
     "test:ios-hooks": "node scripts/ios-hooks-check.mjs",
+    "test:paper": "node scripts/paper-check.mjs",
     "test:pinch": "node scripts/pinch-check.mjs",
     "test:editor-tab": "node scripts/editor-tab-check.mjs",
     "test:editor-lock": "node scripts/editor-lock-check.mjs",

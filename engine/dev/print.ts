@@ -3,7 +3,7 @@
 import { DEFAULT_PRINT } from '../src/core/normalize';
 import type { PrintSettings } from '../src/core/view';
 import { editedSize, type PhotoEdits } from '../src/core/edit';
-import { A4, remapSheet, sheetWindow, widthAfterEdits, type Orient, type SheetRect } from '../src/core/sheets';
+import { paperMm, remapSheet, sheetWindow, widthAfterEdits, type Orient, type PaperSize, type SheetRect } from '../src/core/sheets';
 import { crossPoints, FlateImageWriter, layoutForPrint, PrintPdfWriter, sheetSize, type FlateImage } from '../src/core/printpdf';
 import { PngWriter, PPM_300DPI } from '../src/core/png';
 import { toneText } from './locales/tone';
@@ -30,8 +30,8 @@ export function clampSheet<T extends { x: number; y: number; w: number; h: numbe
 }
 
 /** Row-and-column names for hand-placed sheets, kept from the order they were stored in. */
-function rect(p: { x: number; y: number; orient: Orient }, id: string, margin: number, measured: number): SheetRect {
-  return { id, row: 0, col: 0, orient: p.orient, x: p.x, y: p.y, ...sheetSize(p.orient, margin, measured) };
+function rect(p: { x: number; y: number; orient: Orient }, id: string, s: PrintSettings, measured: number): SheetRect {
+  return { id, row: 0, col: 0, orient: p.orient, x: p.x, y: p.y, ...sheetSize(p.orient, s.marginMm, measured, s.paper) };
 }
 
 /** Orientation of the single sheet when the user left it on 'auto'. */
@@ -40,17 +40,17 @@ const oneOrient = (s: PrintSettings, widthMm: number, heightMm: number): Orient 
 
 /** The sheets to show and print. Throws RangeError when the artwork needs too many. */
 export function planSheets(s: PrintSettings, widthMm: number, heightMm: number, measured = 100): SheetRect[] {
-  const auto = () => layoutForPrint(widthMm, heightMm, { orient: s.orient, marginMm: s.marginMm, overlapMm: s.overlapMm, measuredMm: measured });
+  const auto = () => layoutForPrint(widthMm, heightMm, { paper: s.paper, orient: s.orient, marginMm: s.marginMm, overlapMm: s.overlapMm, measuredMm: measured });
   if (s.mode === 'one') {
-    const orient = s.sheets[0]?.orient ?? oneOrient(s, widthMm, heightMm), size = sheetSize(orient, s.marginMm, measured);
+    const orient = s.sheets[0]?.orient ?? oneOrient(s, widthMm, heightMm), size = sheetSize(orient, s.marginMm, measured, s.paper);
     const at = s.sheets[0] ?? { x: (widthMm - size.w) / 2, y: (heightMm - size.h) / 2 };
-    return [clampSheet(rect({ x: at.x, y: at.y, orient }, 'A1', s.marginMm, measured), widthMm, heightMm)];
+    return [clampSheet(rect({ x: at.x, y: at.y, orient }, 'A1', s, measured), widthMm, heightMm)];
   }
   if (s.mode === 'manual' && s.sheets.length) {
     // Names come from the automatic layout when the count still matches, else A1, A2, …
     let names: string[] = [];
     try { names = auto().map((a) => a.id); } catch {}
-    return s.sheets.map((p, i) => clampSheet(rect(p, names.length === s.sheets.length ? names[i] : idAt(i), s.marginMm, measured), widthMm, heightMm));
+    return s.sheets.map((p, i) => clampSheet(rect(p, names.length === s.sheets.length ? names[i] : idAt(i), s, measured), widthMm, heightMm));
   }
   return auto();
 }
@@ -96,7 +96,7 @@ export function followEdits(
   const scaled = widthAfterEdits(old.widthMm, oldW, newW);
   const width = Math.abs(widthMm - old.widthMm) < 1e-6 ? scaled : widthMm;
   const sheets = s.sheets.map((p) => {
-    const moved = remapSheet(rect(p, 'A1', s.marginMm, measured), oldEdits, edits, sourceW, sourceH, old.widthMm);
+    const moved = remapSheet(rect(p, 'A1', s, measured), oldEdits, edits, sourceW, sourceH, old.widthMm);
     return { x: moved.x, y: moved.y, orient: moved.orient };
   });
   return { settings: { ...s, sheets, basis: { ...now, widthMm: width } }, widthMm: width };
@@ -133,9 +133,9 @@ export const tagsForSheets = (job: ExportJob) =>
 const DPMM = 300 / 25.4;
 
 /** The tone map page: the whole artwork with tags and leaders, and the levels with their areas. */
-function toneMapPage(bm: ImageBitmap, scene: TagScene, lang: string) {
+function toneMapPage(bm: ImageBitmap, scene: TagScene, lang: string, paper?: PaperSize) {
   const orient: Orient = bm.width > bm.height ? 'landscape' : 'portrait';
-  const [pw, ph] = orient === 'portrait' ? [A4.w, A4.h] : [A4.h, A4.w];
+  const [pw, ph] = paperMm(orient, paper);
   const ppmm = 200 / 25.4, m = 12, cols = orient === 'portrait' ? 3 : 4, rowH = 7;
   const listH = Math.ceil(scene.k / cols) * rowH;
   const unit = (PRINT_TAG.h / TAG_H) * ppmm, head = LEGEND_H * unit;
@@ -162,7 +162,7 @@ function toneMapPage(bm: ImageBitmap, scene: TagScene, lang: string) {
 }
 
 export async function exportToneMapPng(bm: ImageBitmap, job: ExportJob): Promise<Blob> {
-  const { c, g } = toneMapPage(bm, job.tags!.scene, job.tags!.lang);
+  const { c, g } = toneMapPage(bm, job.tags!.scene, job.tags!.lang, job.settings.paper);
   const png = new PngWriter(c.width, c.height, { pixelsPerMetre: Math.round(200 / 0.0254) });
   await rows(c, g, png, job.signal);
   return png.finish();
@@ -215,7 +215,7 @@ export async function exportPdf(bm: ImageBitmap, job: ExportJob): Promise<Blob> 
   mg.drawImage(bm, 0, 0, mc.width, mc.height);
   const pdf = new PrintPdfWriter({
     frameW: frame.w, frameH: frame.h, widthMm, sheets, marginMm: settings.marginMm, measuredMm,
-    mirror: settings.mirror, mapImage: await flate(mc, mg, signal),
+    mirror: settings.mirror, paper: settings.paper, mapImage: await flate(mc, mg, signal),
   });
   const fx = bm.width / frame.w, fy = bm.height / frame.h;
   const tags = tagsForSheets(job), pictures = new Map<string, FlateImage>();
@@ -245,7 +245,7 @@ export async function exportPdf(bm: ImageBitmap, job: ExportJob): Promise<Blob> 
     pdf.addPage(image, stamps);
   }
   if (job.tags?.mode === 'map') {
-    const page = toneMapPage(bm, job.tags.scene, job.tags.lang);
+    const page = toneMapPage(bm, job.tags.scene, job.tags.lang, job.settings.paper);
     pdf.addExtraPage(await flate(page.c, page.g, signal), page.orient);
   }
   stop(signal);
@@ -253,11 +253,11 @@ export async function exportPdf(bm: ImageBitmap, job: ExportJob): Promise<Blob> 
   return pdf.finish();
 }
 
-/** One A4 page at 300 dpi (2480×3508, or turned), with the pHYs density. */
+/** One page at 300 dpi (A4 2480×3508, US Legal 2550×4200, or turned), with the pHYs density. */
 export async function exportSheetPng(bm: ImageBitmap, job: ExportJob, index: number): Promise<Blob> {
   const { sheets, widthMm, settings, measuredMm, signal } = job;
   const s = sheets[index], m = settings.marginMm, f = 100 / measuredMm, ppmm = 300 / 25.4;
-  const [pw, ph] = s.orient === 'portrait' ? [A4.w, A4.h] : [A4.h, A4.w];
+  const [pw, ph] = paperMm(s.orient, settings.paper);
   const [c, g] = canvas(Math.round(pw * ppmm), Math.round(ph * ppmm));
   const X = (ax: number) => (m + f * (ax - s.x)) * ppmm, Y = (ay: number) => (m + f * (ay - s.y)) * ppmm;
   g.save();
