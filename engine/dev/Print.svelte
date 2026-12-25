@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  // Print section (B11): two siblings, the artwork with draggable A4 frames and the controls.
+  // Print section (B11): two siblings, the artwork with draggable sheet frames and the controls.
   import { untrack } from 'svelte';
   import { editedSize, type PhotoEdits } from '../src/core/edit';
-  import { A4, type SheetRect } from '../src/core/sheets';
+  import { sheetSize } from '../src/core/printpdf';
+  import { paperMm, PAPERS, type PaperSize, type SheetRect } from '../src/core/sheets';
   import type { PrintSettings } from '../src/core/view';
   import { i18n, num } from './i18n.svelte';
   import { PRINT_STRINGS, type PrintKey } from './locales/print';
@@ -47,6 +48,7 @@
     PRINT_STRINGS[i18n.lang][key].replace(/\{(\w+)\}/g, (m, k) => (p[k] != null ? String(p[k]) : m));
 
   const s = $derived(settings ?? DEFAULT_PRINT);
+  const paperKey = $derived<PaperSize>(s.paper ?? 'a4');
   /** Two fingers on the sheets size the print: the width under the fingers, stored when they lift. */
   let pinch = $state<{ cm: number; from: number } | null>(null);
   const shownCm = $derived(pinch?.cm ?? widthCm);
@@ -154,6 +156,15 @@
     if (orient === 'auto') { commit({ ...patch, sheets: [] }); return; }
     const d = q.orient === orient ? 0 : (q.w - q.h) / 2;
     commit({ ...patch, sheets: [{ x: q.x + d, y: q.y - d, orient }] });
+  }
+  /** Another paper: many sheets are laid out again, a single one keeps its centre. */
+  function setPaper(next: PaperSize) {
+    if (next === paperKey) return;
+    const paper = next === 'legal' ? ('legal' as const) : undefined;
+    const q = sheets[0];
+    if (s.mode !== 'one' || !q) { commit({ paper, mode: s.mode === 'one' ? 'one' : 'auto', sheets: [] }); selected = 0; return; }
+    const size = sheetSize(q.orient, s.marginMm, ruler, next);
+    commit({ paper, sheets: [{ x: q.x + (q.w - size.w) / 2, y: q.y + (q.h - size.h) / 2, orient: q.orient }] });
   }
   function numberField(input: HTMLInputElement, lo: number, hi: number, current: number, set: (v: number) => void) {
     const v = input.valueAsNumber;
@@ -308,7 +319,7 @@
       sheets: planned.map((q) => ({ ...q })), widthMm, settings: $state.snapshot(s) as PrintSettings, measuredMm: ruler, signal: ctl.signal,
       progress: (done, total) => { busy = { text: tp('progress', { i: Math.min(done + 1, total), n: total }), done, total }; },
     };
-    const one = sel, cm = Math.round(widthMm) / 10;
+    const one = sel, cm = Math.round(widthMm) / 10, paperFile = job.settings.paper ?? 'a4';
     let bm: ImageBitmap | null = null;
     message = '';
     last = [];
@@ -325,14 +336,14 @@
       if (ctl.signal.aborted) throw new DOMException('cancelled', 'AbortError');
       bm = await createImageBitmap(blob);
       const made: { blob: Blob; name: string }[] = [];
-      if (kind === 'pdf') made.push({ blob: await exportPdf(bm, job), name: `vishar-a4-${cm}cm${job.settings.mirror ? '-mirror' : ''}.pdf` });
+      if (kind === 'pdf') made.push({ blob: await exportPdf(bm, job), name: `vishar-${paperFile}-${cm}cm${job.settings.mirror ? '-mirror' : ''}.pdf` });
       else {
         const which = kind === 'one' ? [one] : [...job.sheets.keys()];
         for (const [n, i] of which.entries()) {
           job.progress(n, which.length);
-          made.push({ blob: await exportSheetPng(bm, job, i), name: `vishar-a4-${cm}cm-${job.sheets[i].id}.png` });
+          made.push({ blob: await exportSheetPng(bm, job, i), name: `vishar-${paperFile}-${cm}cm-${job.sheets[i].id}.png` });
         }
-        if (kind === 'all' && job.tags?.mode === 'map') made.push({ blob: await exportToneMapPng(bm, job), name: `vishar-a4-${cm}cm-tones.png` });
+        if (kind === 'all' && job.tags?.mode === 'map') made.push({ blob: await exportToneMapPng(bm, job), name: `vishar-${paperFile}-${cm}cm-tones.png` });
       }
       const all = tagsForSheets(job);
       // PNG of one sheet: only what was lost on the whole layout is worth telling.
@@ -361,7 +372,8 @@
   }
 
   const paper = (q: SheetRect) => ({ x: q.x - m, y: q.y - m, w: q.w + 2 * m, h: q.h + 2 * m });
-  const mmSize = (q: SheetRect) => (q.orient === 'portrait' ? `${A4.w}×${A4.h}` : `${A4.h}×${A4.w}`);
+  const mmSize = (q: SheetRect) => paperMm(q.orient, paperKey).map((v) => num(v)).join('×');
+  const paperName = $derived(PAPERS[paperKey].name);
   const uid = $props.id();
 </script>
 
@@ -378,7 +390,7 @@
       <rect x={box.x - box.w} y={box.y - box.h} width={box.w * 3} height={box.h * 3} fill="#000" opacity="0.55" mask="url(#{uid}-dim)" />
       {#each sheets as q, i}
         {@const p = paper(q)}
-        {@const label = i === sel ? `${q.id} · A4 · ${mmSize(q)}` : q.id}
+        {@const label = i !== sel ? q.id : paperKey === 'a4' ? `${q.id} · ${paperName} · ${mmSize(q)}` : `${q.id} · ${paperName}`}
         <g class="sheet" class:on={i === sel} role="button" tabindex="0" aria-pressed={i === sel} aria-label={tp('sheet', { id: q.id })}
           data-sheet={q.id} onfocus={() => (selected = i)} onkeydown={(e) => arrows(e, i)}>
           <rect class="under" x={p.x} y={p.y} width={p.w} height={p.h} />
@@ -392,7 +404,7 @@
       <button class="fit" onclick={() => (cam = { z: 1, dx: 0, dy: 0 })}>{tp('fit')}</button>
     {/if}
     {#if pinch}
-      <p class="sizing" role="status">{tp('size', { w: num(shownCm), h: num(heightMm / 10), n: planned ? planned.length : '—' })}</p>
+      <p class="sizing" role="status">{tp('size', { w: num(shownCm), h: num(heightMm / 10), n: planned ? planned.length : '—', paper: paperName })}</p>
     {/if}
   {:else}
     <p class="hintline" role="status">{previewError || (planned ? tp('loading') : tp('tooMany'))}</p>
@@ -407,11 +419,16 @@
     <input type="number" inputmode="decimal" min="1" max="200" step="0.5" value={Math.round(shownCm * 100) / 100} disabled={!!busy}
       onchange={(e) => numberField(e.currentTarget, 1, 200, widthCm, onwidth)} />
   </label>
-  <p class="muted" data-testid="size">{tp('size', { w: num(shownCm), h: num(heightMm / 10), n: planned ? planned.length : '—' })}</p>
+  <p class="muted" data-testid="size">{tp('size', { w: num(shownCm), h: num(heightMm / 10), n: planned ? planned.length : '—', paper: paperName })}</p>
   <p class="muted">{tp('pinch')}</p>
   {#if !planned}<p class="warn" role="alert">{tp('tooMany')}</p>{/if}
 
   <fieldset disabled={!!busy}>
+    <div class="seg" role="group" aria-label={tp('paper')}>
+      {#each Object.keys(PAPERS) as PaperSize[] as key}
+        <button aria-pressed={paperKey === key} aria-label="{tp('paper')}: {PAPERS[key].name}, {paperMm('portrait', key).map((v) => num(v)).join(' × ')} mm" onclick={() => setPaper(key)}>{PAPERS[key].name}</button>
+      {/each}
+    </div>
     <div class="seg" role="group" aria-label={tp('layout')}>
       <button aria-pressed={s.mode === 'one'} onclick={() => setMode('one')}>{tp('one')}</button>
       <button aria-pressed={s.mode !== 'one'} onclick={() => setMode('auto')}>{tp('all')}</button>

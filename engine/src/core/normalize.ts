@@ -64,6 +64,7 @@ export function normalizePrint(raw: unknown): PrintSettings {
       return [{ x: num(s.x, 0, -1e5, 1e5), y: num(s.y, 0, -1e5, 1e5), orient: one(s.orient, ORIENTS, 'portrait') }];
     }),
   };
+  if (r.paper === 'legal') out.paper = 'legal';
   const b = obj(r.basis);
   const size = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 1e5;
   if (size(b.sourceW) && size(b.sourceH) && size(b.widthMm)) {

@@ -1,9 +1,9 @@
-// Multi-page A4 PDF at 1:1 (B9). Page 1 is the sheet map with a 100 mm ruler, then one page
+// Multi-page PDF at 1:1 (B9), A4 or US Legal. Page 1 is the sheet map with a 100 mm ruler, then one page
 // per sheet. Written incrementally: each page's compressed image goes into a Blob at once,
 // so memory holds one tile at a time. No DOM, usable from a Worker.
 //
 // Printer correction: the user prints an uncorrected 100 mm ruler and measures it. Everything
-// printed to size is enlarged by f = 100 / measured, and each sheet covers (A4 − 2·margin) / f
+// printed to size is enlarged by f = 100 / measured, and each sheet covers (paper − 2·margin) / f
 // millimetres of artwork, so nothing is cut off.
 //
 // Mirror: the artwork of each page (image, contour, crosses) is mirrored about the page
@@ -11,7 +11,7 @@
 
 import { APP_NAME } from './appname';
 import { subFilterRows } from './png';
-import { A4, layoutSheets, sheetWindow, type LayoutOptions, type Orient, type SheetPos, type SheetRect } from './sheets';
+import { layoutSheets, paperMm, PAPERS, sheetWindow, type LayoutOptions, type Orient, type PaperSize, type SheetPos, type SheetRect } from './sheets';
 import type { Loop } from './vector';
 
 const PT = 72 / 25.4; // points per mm
@@ -72,9 +72,9 @@ function correction(measuredMm: number): number {
 }
 
 /** Artwork area (mm) one sheet covers; for hand-placed sheets. */
-export function sheetSize(orient: Orient, marginMm = 5, measuredMm = 100): { w: number; h: number } {
+export function sheetSize(orient: Orient, marginMm = 5, measuredMm = 100, paper: PaperSize = 'a4'): { w: number; h: number } {
   const f = correction(measuredMm);
-  const [pw, ph] = orient === 'portrait' ? [A4.w, A4.h] : [A4.h, A4.w];
+  const [pw, ph] = paperMm(orient, paper);
   return { w: (pw - 2 * marginMm) / f, h: (ph - 2 * marginMm) / f };
 }
 
@@ -123,6 +123,8 @@ export interface PrintPdfOptions {
   widthMm: number;
   /** From layoutForPrint (same marginMm and measuredMm), or hand-placed with sheetSize. */
   sheets: readonly SheetRect[];
+  /** Paper of every page, the map included. Default 'a4'. */
+  paper?: PaperSize;
   /** Default 5. */
   marginMm?: number;
   /** What a nominal 100 mm ruler measured on an uncorrected print. Default 100. */
@@ -155,9 +157,9 @@ export class PrintPdfWriter {
     if (!o.sheets.length) throw new RangeError('no sheets');
     if (!(o.frameW > 0 && o.frameH > 0 && o.widthMm > 0)) throw new RangeError('frame and width must be > 0');
     for (const s of o.sheets) {
-      const want = sheetSize(s.orient, this.margin, o.measuredMm ?? 100);
+      const want = sheetSize(s.orient, this.margin, o.measuredMm ?? 100, o.paper);
       if (!(Math.abs(s.w - want.w) < 0.01 && Math.abs(s.h - want.h) < 0.01)) {
-        throw new RangeError(`sheet ${s.id}: size does not match A4, margin and printer correction`);
+        throw new RangeError(`sheet ${s.id}: size does not match the paper, margin and printer correction`);
       }
     }
     this.marks = crossPoints(o.sheets);
@@ -191,7 +193,7 @@ export class PrintPdfWriter {
     if (image && (!win || image.width !== win.w || image.height !== win.h)) {
       throw new Error(`sheet ${sheet.id}: image must be ${win ? `${win.w}x${win.h}` : 'absent'}`);
     }
-    const [pw, ph] = sheet.orient === 'portrait' ? [A4.w, A4.h] : [A4.h, A4.w];
+    const [pw, ph] = paperMm(sheet.orient, o.paper);
     // Artwork mm → paper mm (from the page's top-left corner).
     const X = (ax: number) => m + f * (ax - sheet.x), Y = (ay: number) => m + f * (ay - sheet.y);
     const c: string[] = ['q'];
@@ -233,7 +235,7 @@ export class PrintPdfWriter {
   /** A whole-page picture after the sheets (the tone map). */
   addExtraPage(image: FlateImage, orient: Orient): void {
     if (this.done || this.next !== this.o.sheets.length) throw new Error('PDF: extra pages go after the sheets');
-    const [pw, ph] = orient === 'portrait' ? [A4.w, A4.h] : [A4.h, A4.w];
+    const [pw, ph] = paperMm(orient, this.o.paper);
     const id = this.image(image);
     this.page(pw, ph, `/Im0 ${id} 0 R`, `q ${pt(pw)} 0 0 ${pt(ph)} 0 0 cm /Im0 Do Q`);
   }
@@ -324,7 +326,7 @@ export class PrintPdfWriter {
   }
 
   private mapPage(): void {
-    const o = this.o, pw = A4.w, ph = A4.h, f = this.f;
+    const o = this.o, [pw, ph] = paperMm('portrait', o.paper), f = this.f;
     const artW = o.widthMm, artH = (o.widthMm * o.frameH) / o.frameW;
     const minX = Math.min(0, ...o.sheets.map((s) => s.x)), maxX = Math.max(artW, ...o.sheets.map((s) => s.x + s.w));
     const minY = Math.min(0, ...o.sheets.map((s) => s.y)), maxY = Math.max(artH, ...o.sheets.map((s) => s.y + s.h));
@@ -337,7 +339,7 @@ export class PrintPdfWriter {
     const rect = (x: number, y: number, w: number, h: number) => `${pt(X(x, w))} ${pt(Y(y, h))} ${pt(w * q)} ${pt(h * q)} re S`;
     const c: string[] = ['0 g 0 G'];
     c.push(this.text(o.title ?? `Vishar ${APP_NAME}`, 15, ph - 15, 14));
-    c.push(this.text(`Artwork ${artW.toFixed(1)} x ${artH.toFixed(1)} mm, ${o.sheets.length} sheet(s) A4${o.mirror ? ', mirrored' : ''}`, 15, ph - 22, 10));
+    c.push(this.text(`Artwork ${artW.toFixed(1)} x ${artH.toFixed(1)} mm, ${o.sheets.length} sheet(s) ${PAPERS[o.paper ?? 'a4'].name}${o.mirror ? ', mirrored' : ''}`, 15, ph - 22, 10));
     c.push(this.text(`Print at 100 % (actual size).${o.measuredMm && o.measuredMm !== 100 ? ` Printer correction: ${o.measuredMm} mm.` : ''}`, 15, ph - 28, 10));
     let xobjects = '';
     if (o.mapImage) {

@@ -1113,7 +1113,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "ru": {
         "title": "Напечатать в настоящий размер",
         "paras": [
-          "Открой «{printmode}» и впиши ширину рисунка в сантиметрах. Листы A4 разложатся сами.",
+          "Открой «{printmode}» и впиши ширину рисунка в сантиметрах. Листы A4 / US Legal разложатся сами.",
           "Нажми «{makepdf}» и отправь файл на принтер.",
           "В окне принтера поставь 100 % и выключи «По размеру страницы».",
           "Измерь линейку на первой странице. Должно быть ровно 100 мм. Если нет, меняй масштаб в принтере."
@@ -1122,7 +1122,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "en": {
         "title": "Print at real size",
         "paras": [
-          "Open “{printmode}” and enter the artwork width in centimetres. The A4 sheets lay themselves out.",
+          "Open “{printmode}” and enter the artwork width in centimetres. The A4 / US Legal sheets lay themselves out.",
           "Tap “{makepdf}” and send the file to the printer.",
           "In the printer window choose 100% and turn off “Fit to page”.",
           "Measure the ruler on the first page. It must be exactly 100 mm. If not, change the scale in the printer settings."
@@ -1131,7 +1131,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "es": {
         "title": "Imprimir a tamaño real",
         "paras": [
-          "Abre «{printmode}» y escribe el ancho del dibujo en centímetros. Las hojas A4 se reparten solas.",
+          "Abre «{printmode}» y escribe el ancho del dibujo en centímetros. Las hojas A4 / US Legal se reparten solas.",
           "Toca «{makepdf}» y envía el archivo a la impresora.",
           "En la ventana de impresión elige 100 % y desactiva «Ajustar a la página».",
           "Mide la regla de la primera página. Debe medir 100 mm exactos. Si no, cambia la escala en la impresora."
@@ -1140,7 +1140,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "tr": {
         "title": "Gerçek boyutta yazdır",
         "paras": [
-          "“{printmode}” bölümünü aç ve resim genişliğini santimetre olarak gir. A4 sayfalar kendiliğinden yerleşir.",
+          "“{printmode}” bölümünü aç ve resim genişliğini santimetre olarak gir. A4 / US Legal sayfalar kendiliğinden yerleşir.",
           "“{makepdf}” düğmesine dokun ve dosyayı yazıcıya gönder.",
           "Yazıcı penceresinde %100 seç ve “Sayfaya sığdır”ı kapat.",
           "İlk sayfadaki cetveli ölç. Tam 100 mm olmalı. Değilse yazıcı ayarlarında ölçeği değiştir."
@@ -1149,7 +1149,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "de": {
         "title": "In echter Größe drucken",
         "paras": [
-          "Öffne „{printmode}“ und gib die Motivbreite in Zentimetern ein. Die A4-Blätter ordnen sich selbst an.",
+          "Öffne „{printmode}“ und gib die Motivbreite in Zentimetern ein. Die Blätter (A4 / US Legal) ordnen sich selbst an.",
           "Tippe auf „{makepdf}“ und schick die Datei an den Drucker.",
           "Wähle im Druckfenster 100 % und schalte „An Seite anpassen“ aus.",
           "Miss das Lineal auf der ersten Seite. Es muss genau 100 mm lang sein. Wenn nicht, ändere den Maßstab in den Druckereinstellungen."
@@ -1158,7 +1158,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "pt": {
         "title": "Imprima no tamanho real",
         "paras": [
-          "Abra “{printmode}” e informe a largura da arte em centímetros. As folhas A4 se organizam sozinhas.",
+          "Abra “{printmode}” e informe a largura da arte em centímetros. As folhas A4 / US Legal se organizam sozinhas.",
           "Toque em “{makepdf}” e envie o arquivo para a impressora.",
           "Na janela da impressora escolha 100% e desligue “Ajustar à página”.",
           "Meça a régua na primeira página. Deve ter exatamente 100 mm. Se não, mude a escala nos ajustes da impressora."
@@ -1167,7 +1167,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "ko": {
         "title": "실제 크기로 인쇄",
         "paras": [
-          "“{printmode}”를 열고 그림 너비를 cm로 입력하세요. A4 용지가 자동으로 배치됩니다.",
+          "“{printmode}”를 열고 그림 너비를 cm로 입력하세요. A4 / US Legal 용지가 자동으로 배치됩니다.",
           "“{makepdf}”를 탭하고 파일을 프린터로 보내세요.",
           "인쇄 창에서 100%를 고르고 “용지에 맞춤”을 끄세요.",
           "첫 장의 자를 재세요. 정확히 100 mm여야 합니다. 아니면 프린터 설정에서 배율을 바꾸세요."
@@ -1176,7 +1176,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "ja": {
         "title": "原寸で印刷",
         "paras": [
-          "「{printmode}」を開き、画像の幅をcmで入力します。A4用紙は自動で並びます。",
+          "「{printmode}」を開き、画像の幅をcmで入力します。A4 / US Legal用紙は自動で並びます。",
           "「{makepdf}」をタップし、ファイルをプリンターに送ります。",
           "印刷画面で100%を選び、「用紙に合わせる」をオフにします。",
           "1枚目の定規を測ります。ちょうど100 mmのはずです。違う場合はプリンター設定の倍率を変えます。"
@@ -1185,7 +1185,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "fr": {
         "title": "Imprimer en taille réelle",
         "paras": [
-          "Ouvre « {printmode} » et saisis la largeur du visuel en centimètres. Les feuilles A4 se placent seules.",
+          "Ouvre « {printmode} » et saisis la largeur du visuel en centimètres. Les feuilles A4 / US Legal se placent seules.",
           "Touche « {makepdf} » et envoie le fichier à l’imprimante.",
           "Dans la fenêtre d’impression choisis 100 % et désactive « Ajuster à la page ».",
           "Mesure la règle sur la première page. Elle doit faire exactement 100 mm. Sinon, change l’échelle dans les réglages de l’imprimante."
@@ -1194,7 +1194,7 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
       "it": {
         "title": "Stampa a grandezza reale",
         "paras": [
-          "Apri “{printmode}” e inserisci la larghezza in centimetri. I fogli A4 si dispongono da soli.",
+          "Apri “{printmode}” e inserisci la larghezza in centimetri. I fogli A4 / US Legal si dispongono da soli.",
           "Tocca “{makepdf}” e manda il file alla stampante.",
           "Nella finestra di stampa scegli 100% e disattiva “Adatta alla pagina”.",
           "Misura il righello sulla prima pagina. Deve essere esattamente 100 mm. Altrimenti cambia la scala nelle impostazioni della stampante."
