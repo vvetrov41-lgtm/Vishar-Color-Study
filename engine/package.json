@@ -15,6 +15,7 @@
     "test:full": "node scripts/full-export-check.mjs",
     "test:ui": "node scripts/ui-check.mjs",
     "test:pinch": "node scripts/pinch-check.mjs",
+    "test:editor-tab": "node scripts/editor-tab-check.mjs",
     "test:drawing": "node scripts/drawing-tattoo-check.mjs",
     "test:safearea": "node scripts/safearea-check.mjs",
     "test:edit": "node scripts/edit-check.mjs",

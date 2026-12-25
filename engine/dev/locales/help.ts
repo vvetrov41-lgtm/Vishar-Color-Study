@@ -27,7 +27,7 @@ const tone = (k: ToneKey) => (lang: Lang) => toneText(lang, k);
 const print = (k: PrintKey) => (lang: Lang) => PRINT_STRINGS[lang][k];
 export const HELP_LABELS: Record<string, (lang: Lang) => string> = {
   open: key('start.open'), camera: key('start.camera'), newphoto: key('start.newPhoto'), photomode: key('mode.photo'),
-  editor: key('edit.open'), crop: key('edit.tab.crop'), done: key('edit.done'), nocrop: key('edit.noCrop'),
+  editor: key('mode.edit'), crop: key('edit.tab.crop'), done: key('edit.done'), nocrop: key('edit.noCrop'),
   undo: key('top.undo'), proj: key('proj.title'), projfile: key('proj.file'),
   fit: key('stage.zoomFit'), study: key('mode.study'), values: key('tab.values'), levels: key('values.levels'),
   tags: key('hud.tags'), wipe: key('hud.wipe'), hold: key('hud.hold'),

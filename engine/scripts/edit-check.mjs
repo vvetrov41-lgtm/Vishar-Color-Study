@@ -128,7 +128,7 @@ try {
 
   // The editor sheet itself (on a fresh photo: the projects behind the last one are deleted).
   await page.evaluate(() => window.__engineDev.open('fixtures/stilllife_1k.png'));
-  await page.getByRole('button', { name: '✎ Редактор' }).click();
+  await page.locator('[data-mode=edit]').click();
   await page.locator('.editor .handle').first().waitFor();
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${OUT}/01-editor-crop.png` });

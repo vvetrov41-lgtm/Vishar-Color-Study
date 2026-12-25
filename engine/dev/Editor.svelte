@@ -280,4 +280,11 @@
   .filter img, .filter .ph { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: #2c2c30; display: block; }
   .before { touch-action: none; user-select: none; -webkit-user-select: none; }
   .foot .muted { margin: 0 0 0 auto; }
+  /* A phone on its side: photo left, controls right, so neither is squeezed into a strip. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .editor { display: grid; grid-template: 'bar bar' auto 'area panel' minmax(0, 1fr) / minmax(0, 1fr) min(46%, 340px); }
+    .bar { grid-area: bar; padding-block: 4px; }
+    .area { grid-area: area; min-height: 0; }
+    .panel { grid-area: panel; max-height: none; min-height: 0; border-top: none; border-left: 1px solid #2c2c30; }
+  }
 </style>

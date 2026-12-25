@@ -295,8 +295,10 @@
   let section = $state<Section>('original');
   // Five sections (B4). A mode shows its last used view; «Печать» prints the view on screen.
   type Mode = 'photo' | 'study' | 'color' | 'tattoo' | 'print';
-  const MODES: Array<[Mode, Key, string]> = [
+  // «Editor» is a tab but not a mode: it lays the editor sheet over the section you are in, which stays put.
+  const MODES: Array<[Mode | 'edit', Key, string]> = [
     ['photo', 'mode.photo', 'M4 6h16v13H4z M4 16l5-5 4 4 3-3 4 4 M15.5 9.5h.01'],
+    ['edit', 'mode.edit', 'M6 2v16h16 M2 6h16v16'],
     ['study', 'mode.study', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 3v18 M12 8h7 M12 12h9 M12 16h7'],
     ['color', 'mode.color', 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z'],
     ['tattoo', 'mode.tattoo', 'M14 4l6 6-9 9-5 1 1-5z M12 6l6 6'],
@@ -326,7 +328,8 @@
     else if (STUDY.includes(section)) lastStudy = section;
     else if (COLOR.includes(section)) lastColor = section;
   });
-  function goMode(m: Mode) {
+  function goMode(m: Mode | 'edit') {
+    if (m === 'edit') { hint = null; editing = true; return; }
     printing = m === 'print';
     hint = null;
     setWipe(null);
@@ -1838,7 +1841,6 @@
         <button onclick={() => stepBack()} disabled={!!busy}>{t('chain.back')}</button>
         <button onclick={() => stepBack(true)} disabled={!!busy}>{t('chain.toOriginal')}</button>
       {/if}
-      <button onclick={() => (editing = true)} disabled={!!busy || !engine}>{t('edit.open')}</button>
       <button onclick={exportView} disabled={!!busy}>⤓ PNG</button>
       {#if section === 'values'}<button onclick={exportTagged} disabled={!!busy}>⤓ {t('png.tags')}</button>{/if}
       <button class:active={grid.on} aria-pressed={grid.on} onclick={() => { grid.on = !grid.on; gridOpen = grid.on; }}># {t('grid.title')}</button>
@@ -2695,7 +2697,8 @@
 
   <nav class="modes" aria-label={t('tabs.label')}>
     {#each MODES as [m, key, d]}
-      <button data-mode={m} aria-current={mode === m ? 'page' : undefined} disabled={!opened && m !== 'photo'} onclick={() => goMode(m)}>
+      <button data-mode={m} aria-current={(editing ? 'edit' : mode) === m ? 'page' : undefined} aria-haspopup={m === 'edit' ? 'dialog' : undefined}
+        disabled={m === 'edit' ? !opened || !!busy || !engine : !opened && m !== 'photo'} onclick={() => goMode(m)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>{t(key)}
       </button>
     {/each}
@@ -3096,6 +3099,8 @@
   .modes { grid-area: nav; display: flex; background: var(--card); border-top: 1px solid var(--line); padding: 2px 4px max(4px, env(safe-area-inset-bottom)); }
   .modes button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 0; border: none; background: transparent; font-size: 12px; color: var(--muted); }
   .modes button[aria-current='page'] { color: var(--accent); font-weight: 600; }
+  /* Six tabs on the narrowest phones: smaller labels instead of cut ones. */
+  @media (max-width: 370px) { .modes { padding-left: 0; padding-right: 0; } .modes button { font-size: 11px; padding-left: 0; padding-right: 0; } }
   .modes svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .shelf { position: fixed; inset: 0; z-index: 20; overflow-y: auto; background: var(--bg); padding: calc(8px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
   .shelf .head { display: flex; justify-content: space-between; align-items: center; }

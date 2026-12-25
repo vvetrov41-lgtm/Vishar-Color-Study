@@ -22,7 +22,7 @@ try {
   await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
   await page.getByRole('button', { name: 'Flash', exact: true }).click();
   await page.waitForTimeout(2000);
-  await page.locator('.modes button').nth(4).click();
+  await page.locator('[data-mode=print]').click();
   const stage = page.locator('.print-stage > svg');
   await stage.waitFor({ timeout: 30000 });
   await page.waitForTimeout(500);
@@ -116,7 +116,7 @@ try {
   });
   await p.locator('#photo-input').setInputFiles({ name: 'long.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await p.waitForTimeout(2000);
-  await p.locator('.modes button').nth(4).click();
+  await p.locator('[data-mode=print]').click();
   const s = p.locator('.print-stage > svg');
   await s.waitFor({ timeout: 30000 });
   await p.waitForTimeout(500);

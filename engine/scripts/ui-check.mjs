@@ -89,7 +89,7 @@ try {
     await scan('color card');
 
     // Photo editor: the sheet opens, its three tabs are translated, «Cancel» leaves the photo as it was.
-    await page.locator('.chain button', { hasText: /Редактор|Editor|Düzenle/ }).click();
+    await page.locator('[data-mode=edit]').click();
     await page.locator('.editor .handle').first().waitFor();
     await snap('editor-crop');
     await scan('editor crop');
@@ -163,7 +163,7 @@ try {
     }
 
     // Five modes; inside them the same views as before.
-    check(await page.locator('nav.modes button').count() === 5, `${lang}: five modes`);
+    check(await page.locator('nav.modes button').count() === 6, `${lang}: six tabs`);
     const SECTIONS = ['original', 'palette', 'values', 'notan', 'temperature', 'highlight', 'simplify', 'drawing', 'tattoo'];
     const MODE = { original: 'photo', palette: 'color', highlight: 'color', tattoo: 'tattoo' };
     const go = async (name) => {
@@ -340,7 +340,7 @@ try {
     await page.locator('.chain button', { hasText: 'PNG' }).click();
     check(!!(await dl) && await page.locator('p.error').count() === 0, `B1 ${scheme}: full export works after deleting the open project`);
     // An unsaved edit is not replaced without asking.
-    await page.locator('.chain button', { hasText: 'Editor' }).click();
+    await page.locator('[data-mode=edit]').click();
     await page.locator('.editor .handle').first().waitFor();
     await page.locator('.editor .tabs button').nth(0).click();
     await page.locator('.editor').getByRole('button', { name: /Rotate|turn/i }).first().click();

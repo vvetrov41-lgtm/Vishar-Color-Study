@@ -54,7 +54,7 @@ try {
       const floor = height - (insets.bottom ?? 0);
       check(r.top === (insets.top ?? 0), `${name} ${where}: top inset applied (${r.top})`);
       check(Math.abs(r.h - height) < 1, `${name} ${where}: shell is as tall as the screen (${r.h} of ${height})`);
-      check(r.buttons.length === 5 && r.buttons.every((b) => b.bottom <= floor + 0.5 && b.height >= 44 && b.hit
+      check(r.buttons.length === 6 && r.buttons.every((b) => b.bottom <= floor + 0.5 && b.height >= 44 && b.hit
         && b.left >= (insets.left ?? 0) - 0.5 && b.right <= width - (insets.right ?? 0) + 0.5) && r.sideways <= 0,
       `${name} ${where}: icons, labels and hit areas of the bottom bar are on screen (lowest ${Math.max(...r.buttons.map((b) => b.bottom)).toFixed(1)}, limit ${floor})`);
       await page.screenshot({ path: `${OUT}/${name}-${where}.png` });
@@ -67,7 +67,7 @@ try {
     await page.getByRole('button', { name: 'Flash', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('.stage .hint[role=status]') && !document.querySelector('.progress'), null, { timeout: 60000 });
     await shell('photo');
-    await page.locator('.modes button').nth(1).click();
+    await page.locator('[data-mode=study]').click();
     await page.locator('.strip button').first().waitFor();
     await shell('study');
     const strip = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.strip button')].map((b) => b.getBoundingClientRect().bottom)));
