@@ -13,11 +13,11 @@ export type HelpEntry = { title: string; paras: string[] };
 export type HelpItem = Record<Lang, HelpEntry>;
 
 export const HELP_SECTION_TITLE: Record<HelpSection, Record<Lang, string>> = {
-  photo: { ru: 'Фото', en: 'Photo', es: 'Foto', tr: 'Fotoğraf', de: 'Foto' },
-  study: { ru: 'Разбор', en: 'Study', es: 'Análisis', tr: 'Analiz', de: 'Analyse' },
-  color: { ru: 'Цвет', en: 'Colour', es: 'Color', tr: 'Renk', de: 'Farbe' },
-  tattoo: { ru: 'Тату', en: 'Tattoo', es: 'Tatuaje', tr: 'Dövme', de: 'Tattoo' },
-  print: { ru: 'Печать', en: 'Print', es: 'Imprimir', tr: 'Yazdır', de: 'Drucken' },
+  photo: { ru: 'Фото', en: 'Photo', es: 'Foto', tr: 'Fotoğraf', de: 'Foto', pt: 'Foto', ko: '사진', ja: '写真', fr: 'Photo', it: 'Foto' },
+  study: { ru: 'Разбор', en: 'Study', es: 'Análisis', tr: 'Analiz', de: 'Analyse', pt: 'Análise', ko: '분석', ja: '分析', fr: 'Analyse', it: 'Analisi' },
+  color: { ru: 'Цвет', en: 'Colour', es: 'Color', tr: 'Renk', de: 'Farbe', pt: 'Cor', ko: '색', ja: '色', fr: 'Couleur', it: 'Colore' },
+  tattoo: { ru: 'Тату', en: 'Tattoo', es: 'Tatuaje', tr: 'Dövme', de: 'Tattoo', pt: 'Tattoo', ko: '타투', ja: 'タトゥー', fr: 'Tattoo', it: 'Tattoo' },
+  print: { ru: 'Печать', en: 'Print', es: 'Imprimir', tr: 'Yazdır', de: 'Drucken', pt: 'Imprimir', ko: '인쇄', ja: '印刷', fr: 'Imprimer', it: 'Stampa' },
 };
 
 // Every placeholder is the label of a control that exists: taken from the interface
@@ -95,6 +95,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Zuschnitt, Helligkeit und Wärme werden getrennt gespeichert, die Datei selbst ändert sich nie. „{undo}“ oben nimmt die letzte Änderung zurück.",
           "Der Entwurf speichert sich selbst, aber nur auf diesem Gerät. Für eine Sicherung öffne „{proj}“, speichere das Projekt und tippe daneben auf „{projfile}“."
         ]
+      },
+      "pt": {
+        "title": "Abra uma foto e preserve o original",
+        "paras": [
+          "Toque em “{open}” ou “{camera}”. Para abrir outra foto, vá em “{photomode}” e toque em “{newphoto}”.",
+          "Corte, brilho e calor são guardados à parte, então o arquivo nunca muda. “{undo}” no topo desfaz a última alteração.",
+          "O rascunho se salva sozinho, mas só neste aparelho. Para ter um backup, abra “{proj}”, salve o projeto e toque em “{projfile}” ao lado dele."
+        ]
+      },
+      "ko": {
+        "title": "사진을 열고 원본 지키기",
+        "paras": [
+          "“{open}” 또는 “{camera}”를 탭하세요. 다른 사진은 “{photomode}”에서 “{newphoto}”를 탭하세요.",
+          "자르기, 밝기, 따뜻함은 따로 저장되어 파일은 바뀌지 않습니다. 위의 “{undo}”로 마지막 변경을 되돌립니다.",
+          "임시 저장은 자동이지만 이 기기에만 남습니다. 백업하려면 “{proj}”를 열어 프로젝트를 저장하고 옆의 “{projfile}”을 탭하세요."
+        ]
+      },
+      "ja": {
+        "title": "写真を開き、元を残す",
+        "paras": [
+          "「{open}」か「{camera}」をタップします。別の写真は「{photomode}」で「{newphoto}」をタップします。",
+          "切り抜き、明るさ、暖かみは別に保存するので、ファイルは変わりません。上の「{undo}」で直前の変更を戻します。",
+          "下書きは自動保存されますが、この端末だけです。バックアップは「{proj}」を開いて保存し、横の「{projfile}」をタップします。"
+        ]
+      },
+      "fr": {
+        "title": "Ouvrir une photo et garder l’original",
+        "paras": [
+          "Touche « {open} » ou « {camera} ». Pour ouvrir une autre photo, va dans « {photomode} » et touche « {newphoto} ».",
+          "Recadrage, luminosité et chaleur sont enregistrés à part, le fichier ne change jamais. « {undo} » en haut annule la dernière modification.",
+          "Le brouillon s’enregistre seul, mais sur cet appareil uniquement. Pour une sauvegarde, ouvre « {proj} », enregistre le projet et touche « {projfile} » à côté."
+        ]
+      },
+      "it": {
+        "title": "Apri una foto e conserva l’originale",
+        "paras": [
+          "Tocca “{open}” o “{camera}”. Per aprire un’altra foto vai in “{photomode}” e tocca “{newphoto}”.",
+          "Ritaglio, luminosità e calore sono salvati a parte, il file non cambia mai. “{undo}” in alto annulla l’ultima modifica.",
+          "La bozza si salva da sola, ma solo su questo dispositivo. Per una copia apri “{proj}”, salva il progetto e tocca “{projfile}” accanto."
+        ]
       }
     },
     {
@@ -137,6 +177,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Die Zentimeter bleiben erhalten. 36 cm auf 80 % Breite beschnitten ergibt 28,8 cm.",
           "Um den weggeschnittenen Teil zurückzuholen, öffne den Editor erneut, tippe auf „{nocrop}“ und „{done}“."
         ]
+      },
+      "pt": {
+        "title": "Corte sem perder o tamanho",
+        "paras": [
+          "Toque em “{editor}”, na aba “{crop}”, arraste os cantos e toque em “{done}”.",
+          "Os centímetros são mantidos. 36 cm cortados para 80% da largura viram 28,8 cm.",
+          "Para recuperar a parte cortada, abra o editor de novo, toque em “{nocrop}” e em “{done}”."
+        ]
+      },
+      "ko": {
+        "title": "크기를 유지하며 자르기",
+        "paras": [
+          "“{editor}”의 “{crop}” 탭에서 모서리를 끌고 “{done}”를 탭하세요.",
+          "센티미터는 유지됩니다. 36 cm를 너비 80%로 자르면 28.8 cm가 됩니다.",
+          "잘린 부분을 되살리려면 편집기를 다시 열고 “{nocrop}”, “{done}”를 차례로 탭하세요."
+        ]
+      },
+      "ja": {
+        "title": "サイズを保ったまま切り抜く",
+        "paras": [
+          "「{editor}」の「{crop}」タブで角をドラッグし、「{done}」をタップします。",
+          "cmは保たれます。36 cmを幅80%に切り抜くと28.8 cmになります。",
+          "切った部分を戻すには、エディターを開き直して「{nocrop}」と「{done}」をタップします。"
+        ]
+      },
+      "fr": {
+        "title": "Recadrer sans perdre la taille",
+        "paras": [
+          "Touche « {editor} », l’onglet « {crop} », tire les coins et touche « {done} ».",
+          "Les centimètres sont conservés. 36 cm recadrés à 80 % de la largeur font 28,8 cm.",
+          "Pour récupérer la partie coupée, rouvre l’éditeur, touche « {nocrop} » puis « {done} »."
+        ]
+      },
+      "it": {
+        "title": "Ritaglia senza perdere la misura",
+        "paras": [
+          "Tocca “{editor}”, la scheda “{crop}”, trascina gli angoli e tocca “{done}”.",
+          "I centimetri si conservano. 36 cm ritagliati all’80% della larghezza diventano 28,8 cm.",
+          "Per recuperare la parte tagliata riapri l’editor, tocca “{nocrop}” e “{done}”."
+        ]
       }
     },
     {
@@ -178,6 +258,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Zwei Finger zoomen und verschieben das Bild. Am Computer zoomt das Mausrad; verschieben mit mittlerer Taste, Leertaste und Ziehen, Shift und Rad oder den Pfeiltasten.",
           "Ein Finger arbeitet als Werkzeug: Er nimmt eine Farbe auf, wählt einen Ton oder verschiebt ein Blatt.",
           "„{fit}“ zeigt wieder das ganze Bild."
+        ]
+      },
+      "pt": {
+        "title": "Mover e ampliar a arte",
+        "paras": [
+          "Dois dedos ampliam e movem a imagem. No computador, a roda amplia; mova com o botão do meio, Espaço e arrastar, Shift e roda, ou as setas.",
+          "Um dedo funciona como a ferramenta: pega uma cor, seleciona um tom ou move uma folha.",
+          "“{fit}” mostra a imagem inteira de novo."
+        ]
+      },
+      "ko": {
+        "title": "그림 이동과 확대",
+        "paras": [
+          "두 손가락으로 확대·이동합니다. 컴퓨터에서는 휠로 확대하고, 가운데 버튼, Space+드래그, Shift+휠, 화살표 키로 이동합니다.",
+          "한 손가락은 도구로 작동합니다: 색 뽑기, 톤 선택, 용지 이동.",
+          "“{fit}”으로 전체 그림을 다시 봅니다."
+        ]
+      },
+      "ja": {
+        "title": "画像の移動と拡大",
+        "paras": [
+          "2本指で拡大と移動。パソコンはホイールで拡大し、中ボタン、スペース＋ドラッグ、Shift＋ホイール、矢印キーで移動します。",
+          "1本指はツールとして働きます。色を拾う、階調を選ぶ、用紙を動かす。",
+          "「{fit}」で全体表示に戻ります。"
+        ]
+      },
+      "fr": {
+        "title": "Déplacer et agrandir le visuel",
+        "paras": [
+          "Deux doigts zooment et déplacent l’image. Sur ordinateur la molette zoome ; déplace avec le bouton du milieu, Espace et glisser, Maj et molette, ou les flèches.",
+          "Un seul doigt sert d’outil : il prend une couleur, choisit un ton ou déplace une feuille.",
+          "« {fit} » montre de nouveau toute l’image."
+        ]
+      },
+      "it": {
+        "title": "Sposta e ingrandisci l’immagine",
+        "paras": [
+          "Due dita ingrandiscono e spostano. Al computer la rotella zooma; sposta con il tasto centrale, Spazio e trascina, Maiusc e rotella o le frecce.",
+          "Un dito fa da strumento: prende un colore, seleziona un tono o sposta un foglio.",
+          "“{fit}” mostra di nuovo tutta l’immagine."
         ]
       }
     }
@@ -223,6 +343,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Grenze an der falschen Stelle? Zieh ihren Griff im Histogramm. „{auto}“ nimmt die Handeinstellung zurück.",
           "Der Schalter „{map}“ färbt benachbarte Töne unterschiedlich. Das Foto bleibt wie es war."
         ]
+      },
+      "pt": {
+        "title": "Divida a arte em tons",
+        "paras": [
+          "Abra “{study}”, a visão “{values}”, e defina “{levels}”: cinco bastam para começar.",
+          "Divisa no lugar errado? Arraste a alça no histograma. “{auto}” desfaz o ajuste manual.",
+          "A opção “{map}” pinta tons vizinhos com cores diferentes. A foto continua como era."
+        ]
+      },
+      "ko": {
+        "title": "그림을 톤으로 나누기",
+        "paras": [
+          "“{study}”의 “{values}” 보기를 열고 “{levels}”를 정하세요. 처음엔 5면 충분합니다.",
+          "경계가 어긋났나요? 히스토그램의 손잡이를 끄세요. “{auto}”가 수동 설정을 취소합니다.",
+          "“{map}”으로 바꾸면 이웃 톤을 다른 색으로 칠합니다. 사진은 그대로입니다."
+        ]
+      },
+      "ja": {
+        "title": "画像を階調に分ける",
+        "paras": [
+          "「{study}」の「{values}」を開き、「{levels}」を設定します。最初は5で十分です。",
+          "境目がずれていますか？ヒストグラムのハンドルをドラッグします。「{auto}」で手動設定を取り消します。",
+          "「{map}」に切り替えると隣の階調が違う色になります。写真はそのままです。"
+        ]
+      },
+      "fr": {
+        "title": "Découpe le visuel en tons",
+        "paras": [
+          "Ouvre « {study} », la vue « {values} », et règle « {levels} » : cinq suffisent pour commencer.",
+          "Une limite mal placée ? Fais glisser sa poignée sur l’histogramme. « {auto} » annule le réglage manuel.",
+          "L’option « {map} » colore différemment les tons voisins. La photo reste telle quelle."
+        ]
+      },
+      "it": {
+        "title": "Dividi l’immagine in toni",
+        "paras": [
+          "Apri “{study}”, la vista “{values}”, e imposta “{levels}”: cinque bastano per iniziare.",
+          "Confine nel posto sbagliato? Trascina la sua maniglia sull’istogramma. “{auto}” annulla la modifica manuale.",
+          "L’opzione “{map}” colora diversamente i toni vicini. La foto resta com’era."
+        ]
       }
     },
     {
@@ -259,6 +419,41 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
         "paras": [
           "Tippe auf eine Stelle im Bild oder ein Feld der Skala. Die anderen Töne werden grau.",
           "Nochmal auf denselben Ton tippen, um alles zurückzuholen."
+        ]
+      },
+      "pt": {
+        "title": "Isolar um tom",
+        "paras": [
+          "Toque em um ponto da imagem ou em uma amostra da escala. Os outros tons ficam cinza.",
+          "Toque no mesmo tom outra vez para trazer tudo de volta."
+        ]
+      },
+      "ko": {
+        "title": "한 톤만 보기",
+        "paras": [
+          "그림의 지점이나 척도의 견본을 탭하세요. 다른 톤은 회색이 됩니다.",
+          "같은 톤을 다시 탭하면 모두 돌아옵니다."
+        ]
+      },
+      "ja": {
+        "title": "1つの階調だけ見る",
+        "paras": [
+          "画像の場所かスケールの色をタップします。ほかの階調は灰色になります。",
+          "同じ階調をもう一度タップすると戻ります。"
+        ]
+      },
+      "fr": {
+        "title": "Isoler un ton",
+        "paras": [
+          "Touche un endroit de l’image ou une case de l’échelle. Les autres tons passent en gris.",
+          "Touche à nouveau le même ton pour tout revoir."
+        ]
+      },
+      "it": {
+        "title": "Isola un tono",
+        "paras": [
+          "Tocca un punto dell’immagine o un campione della scala. Gli altri toni diventano grigi.",
+          "Tocca di nuovo lo stesso tono per rivedere tutto."
         ]
       }
     },
@@ -302,6 +497,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Wähle einen Ton auf der Skala und gib bei „{tag}“ deinen eigenen Text ein.",
           "Verdeckt eine Markierung etwas Wichtiges? Gedrückt halten und wegziehen."
         ]
+      },
+      "pt": {
+        "title": "Etiquetar os tons",
+        "paras": [
+          "O botão “{tags}” sobre a imagem mostra e esconde as etiquetas.",
+          "Selecione um tom na escala e escreva seu texto em “{tag}”.",
+          "A etiqueta cobre algo importante? Segure e arraste para longe."
+        ]
+      },
+      "ko": {
+        "title": "톤에 태그 달기",
+        "paras": [
+          "그림 위 “{tags}” 버튼으로 태그를 보이고 숨깁니다.",
+          "척도에서 톤을 고르고 “{tag}”에 글자를 입력하세요.",
+          "태그가 중요한 곳을 가리나요? 길게 눌러 옮기세요."
+        ]
+      },
+      "ja": {
+        "title": "階調にタグを付ける",
+        "paras": [
+          "画像上の「{tags}」ボタンでタグを表示、非表示にします。",
+          "スケールで階調を選び、「{tag}」に文字を入力します。",
+          "タグが大事な所を隠す時は、長押しして移動します。"
+        ]
+      },
+      "fr": {
+        "title": "Étiqueter les tons",
+        "paras": [
+          "Le bouton « {tags} » sur l’image affiche ou masque les étiquettes.",
+          "Choisis un ton dans l’échelle et saisis ton texte dans « {tag} ».",
+          "Une étiquette cache un détail ? Maintiens-la et déplace-la."
+        ]
+      },
+      "it": {
+        "title": "Etichetta i toni",
+        "paras": [
+          "Il pulsante “{tags}” sull’immagine mostra e nasconde le etichette.",
+          "Seleziona un tono nella scala e scrivi il tuo testo in “{tag}”.",
+          "L’etichetta copre qualcosa di importante? Tienila premuta e trascinala via."
+        ]
       }
     },
     {
@@ -344,6 +579,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "„Bedeckt 22 % des Bildes“ ist die gemessene Fläche des Tons.",
           "Beides sagt nicht, wie man Tinte verdünnt. Das entscheidest du nach Tinte, Nadel und Haut."
         ]
+      },
+      "pt": {
+        "title": "Etiqueta ou área: não confunda",
+        "paras": [
+          "“25%” na arte é uma anotação sua. Você pode trocar por qualquer palavra.",
+          "“Cobre 22% da arte” é a área medida do tom.",
+          "Nenhum dos dois diz como diluir a tinta. Essa decisão é sua, conforme a tinta, a agulha e a pele."
+        ]
+      },
+      "ko": {
+        "title": "태그와 면적을 헷갈리지 않기",
+        "paras": [
+          "그림의 “25%”는 직접 쓴 메모입니다. 원하는 단어로 바꿀 수 있습니다.",
+          "“그림의 22%”는 측정한 톤 면적입니다.",
+          "둘 다 잉크 희석 방법을 알려 주지 않습니다. 잉크, 바늘, 피부를 보고 직접 정하세요."
+        ]
+      },
+      "ja": {
+        "title": "タグと面積を混同しない",
+        "paras": [
+          "画像の「25%」はあなたのメモです。好きな言葉に変えられます。",
+          "「画像の22%」は階調の実測面積です。",
+          "どちらもインクの希釈方法は示しません。インク、針、肌に応じて自分で決めてください。"
+        ]
+      },
+      "fr": {
+        "title": "Étiquette ou surface : ne pas confondre",
+        "paras": [
+          "« 25% » sur le visuel est ta note. Tu peux mettre le mot que tu veux.",
+          "« Couvre 22% du visuel » est la surface mesurée du ton.",
+          "Aucun des deux ne dit comment diluer l’encre. C’est à toi de décider selon l’encre, l’aiguille et la peau."
+        ]
+      },
+      "it": {
+        "title": "Etichetta o area: non confonderle",
+        "paras": [
+          "“25%” sull’immagine è un appunto tuo. Puoi sostituirlo con qualsiasi parola.",
+          "“Copre il 22% dell’immagine” è l’area misurata del tono.",
+          "Nessuno dei due dice come diluire l’inchiostro. Lo decidi tu, in base a inchiostro, ago e pelle."
+        ]
       }
     },
     {
@@ -380,6 +655,41 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
         "paras": [
           "„{wipe}“ schaltet eine Trennlinie ein: links Original, rechts Ergebnis. Zieh den runden Griff.",
           "Halte „{hold}“ gedrückt, um kurz die ganze Vorlage zu sehen."
+        ]
+      },
+      "pt": {
+        "title": "Comparar com o original",
+        "paras": [
+          "“{wipe}” liga um divisor: original à esquerda, resultado à direita. Arraste o botão redondo.",
+          "Pressione e segure “{hold}” para ver o original inteiro por um momento."
+        ]
+      },
+      "ko": {
+        "title": "원본과 비교",
+        "paras": [
+          "“{wipe}”는 구분선을 켭니다. 왼쪽 원본, 오른쪽 결과. 둥근 손잡이를 끄세요.",
+          "“{hold}”를 길게 누르면 원본 전체가 잠시 보입니다."
+        ]
+      },
+      "ja": {
+        "title": "元と比較",
+        "paras": [
+          "「{wipe}」で区切り線を表示します。左が元、右が結果。丸いハンドルをドラッグします。",
+          "「{hold}」を長押しすると元の画像全体が一時的に見えます。"
+        ]
+      },
+      "fr": {
+        "title": "Comparer avec l’original",
+        "paras": [
+          "« {wipe} » active un séparateur : original à gauche, résultat à droite. Fais glisser sa poignée ronde.",
+          "Maintiens « {hold} » pour voir un instant toute la source."
+        ]
+      },
+      "it": {
+        "title": "Confronta con l’originale",
+        "paras": [
+          "“{wipe}” attiva un divisore: originale a sinistra, risultato a destra. Trascina la maniglia tonda.",
+          "Tieni premuto “{hold}” per vedere un attimo tutta la sorgente."
         ]
       }
     }
@@ -425,6 +735,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Hebe den Finger. Die Karte zeigt Farbcode, RGB und Helligkeit L*.",
           "„{palette}“ enthält schon die Hauptfarben. Die Prozentzahl auf einem Feld ist der ungefähre Anteil im Motiv."
         ]
+      },
+      "pt": {
+        "title": "Pegue uma cor da arte",
+        "paras": [
+          "Deslize o dedo sobre a arte: a lupa mostra o ponto exato.",
+          "Levante o dedo. O cartão mostra o código da cor, o RGB e a luminosidade L*.",
+          "“{palette}” já reúne as cores principais. A porcentagem de uma amostra é sua parte aproximada da arte."
+        ]
+      },
+      "ko": {
+        "title": "그림에서 색 뽑기",
+        "paras": [
+          "그림 위에서 손가락을 움직이면 돋보기가 정확한 지점을 보여 줍니다.",
+          "손가락을 떼면 카드에 색 코드, RGB, 밝기 L*가 나옵니다.",
+          "“{palette}”에는 주요 색이 이미 있습니다. 견본의 %는 그림에서의 대략적인 비율입니다."
+        ]
+      },
+      "ja": {
+        "title": "画像から色を拾う",
+        "paras": [
+          "画像の上で指を滑らせると、ルーペが正確な点を示します。",
+          "指を離すと、カードにカラーコード、RGB、明るさL*が出ます。",
+          "「{palette}」には主な色がすでに入っています。色見本の％は画像内のおおよその割合です。"
+        ]
+      },
+      "fr": {
+        "title": "Prendre une couleur du visuel",
+        "paras": [
+          "Fais glisser un doigt sur le visuel : la loupe montre le point exact.",
+          "Lève le doigt. La fiche affiche le code couleur, le RGB et la clarté L*.",
+          "« {palette} » contient déjà les couleurs principales. Le pourcentage d’une pastille est sa part approximative du visuel."
+        ]
+      },
+      "it": {
+        "title": "Prendi un colore dall’immagine",
+        "paras": [
+          "Fai scorrere un dito sull’immagine: la lente mostra il punto esatto.",
+          "Alza il dito. La scheda mostra codice colore, RGB e chiarezza L*.",
+          "“{palette}” contiene già i colori principali. La percentuale di un campione è la sua quota approssimativa dell’immagine."
+        ]
       }
     },
     {
@@ -467,6 +817,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Nimm die zweite auf und tippe auf „{toB}“.",
           "„{compare}“ zeigt sie nebeneinander und sagt, welche heller ist. Je größer der L*-Unterschied, desto leichter sind sie in Schwarzweiß zu trennen."
         ]
+      },
+      "pt": {
+        "title": "Compare duas cores",
+        "paras": [
+          "Pegue a primeira cor e toque em “{toA}”.",
+          "Pegue a segunda e toque em “{toB}”.",
+          "“{compare}” mostra as duas lado a lado e diz qual é mais clara. Quanto maior a diferença de L*, mais fácil distingui-las em preto e branco."
+        ]
+      },
+      "ko": {
+        "title": "두 색 비교",
+        "paras": [
+          "첫 색을 뽑고 “{toA}”를 탭하세요.",
+          "두 번째 색을 뽑고 “{toB}”를 탭하세요.",
+          "“{compare}”는 두 색을 나란히 놓고 어느 쪽이 밝은지 알려 줍니다. L* 차이가 클수록 흑백에서 구별하기 쉽습니다."
+        ]
+      },
+      "ja": {
+        "title": "2色を比較する",
+        "paras": [
+          "1色目を拾い「{toA}」をタップします。",
+          "2色目を拾い「{toB}」をタップします。",
+          "「{compare}」で2色を並べ、どちらが明るいかを示します。L*の差が大きいほど白黒で見分けやすくなります。"
+        ]
+      },
+      "fr": {
+        "title": "Comparer deux couleurs",
+        "paras": [
+          "Prends la première couleur et touche « {toA} ».",
+          "Prends la seconde et touche « {toB} ».",
+          "« {compare} » les montre côte à côte et dit laquelle est plus claire. Plus l’écart de L* est grand, plus elles se distinguent en noir et blanc."
+        ]
+      },
+      "it": {
+        "title": "Confronta due colori",
+        "paras": [
+          "Prendi il primo colore e tocca “{toA}”.",
+          "Prendi il secondo e tocca “{toB}”.",
+          "“{compare}” li affianca e dice quale è più chiaro. Più è grande la differenza di L*, più si distinguono in bianco e nero."
+        ]
       }
     },
     {
@@ -508,6 +898,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Nimm eine Farbe auf und öffne „{paints}“.",
           "Ändere die Teile mit − und +, bis die Felder übereinstimmen.",
           "Das Ergebnis ist eine Näherung: Ein Bildschirm ist keine Tinte. Mach eine Probe."
+        ]
+      },
+      "pt": {
+        "title": "Achar uma mistura",
+        "paras": [
+          "Pegue uma cor e abra “{paints}”.",
+          "Mude as partes com − e + até as amostras coincidirem.",
+          "O resultado é aproximado: tela não é tinta. Faça uma amostra de teste."
+        ]
+      },
+      "ko": {
+        "title": "배합 찾기",
+        "paras": [
+          "색을 뽑고 “{paints}”를 여세요.",
+          "견본이 맞을 때까지 −와 +로 비율을 바꾸세요.",
+          "결과는 근사치입니다. 화면은 물감이 아니니 시험 칠을 하세요."
+        ]
+      },
+      "ja": {
+        "title": "混色を探す",
+        "paras": [
+          "色を拾って「{paints}」を開きます。",
+          "色見本が合うまで −と＋で比率を変えます。",
+          "結果は目安です。画面は絵具ではないので試し塗りをしてください。"
+        ]
+      },
+      "fr": {
+        "title": "Trouver un mélange",
+        "paras": [
+          "Prends une couleur et ouvre « {paints} ».",
+          "Change les parts avec − et + jusqu’à ce que les pastilles concordent.",
+          "Le résultat est approximatif : un écran n’est pas de la peinture. Fais un essai."
+        ]
+      },
+      "it": {
+        "title": "Trova una miscela",
+        "paras": [
+          "Prendi un colore e apri “{paints}”.",
+          "Cambia le parti con − e + finché i campioni coincidono.",
+          "Il risultato è approssimativo: uno schermo non è colore. Fai un campione di prova."
         ]
       }
     }
@@ -553,6 +983,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Öffne „{minl}“ und stelle deine dünnste Linienstärke ein.",
           "Der Punkt im Motiv zeigt sie maßstäblich, 10-fach vergrößert."
         ]
+      },
+      "pt": {
+        "title": "Confira as linhas mais finas",
+        "paras": [
+          "Informe a largura da arte em centímetros. A seção Imprimir usa o mesmo valor.",
+          "Abra “{minl}” e defina a espessura da sua linha mais fina.",
+          "O ponto sobre a arte mostra essa espessura em escala, ampliada 10 vezes."
+        ]
+      },
+      "ko": {
+        "title": "가장 가는 선 확인",
+        "paras": [
+          "그림 너비를 cm로 입력하세요. 인쇄 섹션도 같은 값을 씁니다.",
+          "“{minl}”을 열고 가장 가는 선 굵기를 정하세요.",
+          "그림 위의 점이 그 굵기를 10배 확대해 보여 줍니다."
+        ]
+      },
+      "ja": {
+        "title": "一番細い線を確認",
+        "paras": [
+          "画像の幅をcmで入力します。印刷セクションも同じ値を使います。",
+          "「{minl}」を開き、一番細い線の太さを設定します。",
+          "画像上の点がその太さを10倍に拡大して示します。"
+        ]
+      },
+      "fr": {
+        "title": "Vérifier les traits les plus fins",
+        "paras": [
+          "Saisis la largeur du visuel en centimètres. La section Imprimer utilise la même valeur.",
+          "Ouvre « {minl} » et règle l’épaisseur de ton trait le plus fin.",
+          "Le point sur le visuel la montre à l’échelle, agrandie 10 fois."
+        ]
+      },
+      "it": {
+        "title": "Controlla le linee più sottili",
+        "paras": [
+          "Inserisci la larghezza in centimetri. La sezione Stampa usa lo stesso valore.",
+          "Apri “{minl}” e imposta lo spessore della tua linea più sottile.",
+          "Il punto sull’immagine lo mostra in scala, ingrandito 10 volte."
+        ]
       }
     },
     {
@@ -594,6 +1064,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Öffne „{dist}“ und wähle einen Abstand, zum Beispiel 2 Meter.",
           "Verschmelzen Details? Vereinfache sie oder mach das Motiv größer.",
           "„{contrast}“ zeigt dieselben Stellen in Tönen: Benachbarte Formen sollten sich unterscheiden."
+        ]
+      },
+      "pt": {
+        "title": "Ver à distância",
+        "paras": [
+          "Abra “{dist}” e escolha uma distância, por exemplo 2 metros.",
+          "Detalhes se misturando? Simplifique ou aumente a arte.",
+          "“{contrast}” mostra os mesmos pontos em tons: formas vizinhas devem se diferenciar."
+        ]
+      },
+      "ko": {
+        "title": "멀리서 보기",
+        "paras": [
+          "“{dist}”를 열고 거리를 고르세요(예: 2 m).",
+          "디테일이 뭉치나요? 단순화하거나 도안을 키우세요.",
+          "“{contrast}”는 같은 곳을 톤으로 보여 줍니다. 이웃한 형태는 구별돼야 합니다."
+        ]
+      },
+      "ja": {
+        "title": "離れて見る",
+        "paras": [
+          "「{dist}」を開き、距離を選びます（例：2 m）。",
+          "細部がつぶれますか？単純化するか、図柄を大きくします。",
+          "「{contrast}」は同じ場所を階調で表示します。隣り合う形は区別できる必要があります。"
+        ]
+      },
+      "fr": {
+        "title": "Vu de loin",
+        "paras": [
+          "Ouvre « {dist} » et choisis une distance, par exemple 2 mètres.",
+          "Les détails se confondent ? Simplifie-les ou agrandis le visuel.",
+          "« {contrast} » montre les mêmes endroits en tons : les formes voisines doivent se distinguer."
+        ]
+      },
+      "it": {
+        "title": "Visto da lontano",
+        "paras": [
+          "Apri “{dist}” e scegli una distanza, per esempio 2 metri.",
+          "I dettagli si impastano? Semplificali o ingrandisci il disegno.",
+          "“{contrast}” mostra gli stessi punti in toni: le forme vicine devono distinguersi."
         ]
       }
     }
@@ -644,6 +1154,51 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Wähle im Druckfenster 100 % und schalte „An Seite anpassen“ aus.",
           "Miss das Lineal auf der ersten Seite. Es muss genau 100 mm lang sein. Wenn nicht, ändere den Maßstab in den Druckereinstellungen."
         ]
+      },
+      "pt": {
+        "title": "Imprima no tamanho real",
+        "paras": [
+          "Abra “{printmode}” e informe a largura da arte em centímetros. As folhas A4 se organizam sozinhas.",
+          "Toque em “{makepdf}” e envie o arquivo para a impressora.",
+          "Na janela da impressora escolha 100% e desligue “Ajustar à página”.",
+          "Meça a régua na primeira página. Deve ter exatamente 100 mm. Se não, mude a escala nos ajustes da impressora."
+        ]
+      },
+      "ko": {
+        "title": "실제 크기로 인쇄",
+        "paras": [
+          "“{printmode}”를 열고 그림 너비를 cm로 입력하세요. A4 용지가 자동으로 배치됩니다.",
+          "“{makepdf}”를 탭하고 파일을 프린터로 보내세요.",
+          "인쇄 창에서 100%를 고르고 “용지에 맞춤”을 끄세요.",
+          "첫 장의 자를 재세요. 정확히 100 mm여야 합니다. 아니면 프린터 설정에서 배율을 바꾸세요."
+        ]
+      },
+      "ja": {
+        "title": "原寸で印刷",
+        "paras": [
+          "「{printmode}」を開き、画像の幅をcmで入力します。A4用紙は自動で並びます。",
+          "「{makepdf}」をタップし、ファイルをプリンターに送ります。",
+          "印刷画面で100%を選び、「用紙に合わせる」をオフにします。",
+          "1枚目の定規を測ります。ちょうど100 mmのはずです。違う場合はプリンター設定の倍率を変えます。"
+        ]
+      },
+      "fr": {
+        "title": "Imprimer en taille réelle",
+        "paras": [
+          "Ouvre « {printmode} » et saisis la largeur du visuel en centimètres. Les feuilles A4 se placent seules.",
+          "Touche « {makepdf} » et envoie le fichier à l’imprimante.",
+          "Dans la fenêtre d’impression choisis 100 % et désactive « Ajuster à la page ».",
+          "Mesure la règle sur la première page. Elle doit faire exactement 100 mm. Sinon, change l’échelle dans les réglages de l’imprimante."
+        ]
+      },
+      "it": {
+        "title": "Stampa a grandezza reale",
+        "paras": [
+          "Apri “{printmode}” e inserisci la larghezza in centimetri. I fogli A4 si dispongono da soli.",
+          "Tocca “{makepdf}” e manda il file alla stampante.",
+          "Nella finestra di stampa scegli 100% e disattiva “Adatta alla pagina”.",
+          "Misura il righello sulla prima pagina. Deve essere esattamente 100 mm. Altrimenti cambia la scala nelle impostazioni della stampante."
+        ]
       }
     },
     {
@@ -685,6 +1240,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "„{overlap}“ wiederholt den Motivrand auf dem nächsten Blatt. Beginne mit 10 mm.",
           "Lege die Blätter so, dass die Kreuze übereinander liegen: Sie markieren denselben Punkt des Motivs.",
           "Die Übersicht auf der ersten Seite zeigt die Reihenfolge der Blätter."
+        ]
+      },
+      "pt": {
+        "title": "Una as folhas",
+        "paras": [
+          "“{overlap}” repete a borda da arte na folha seguinte. Comece com 10 mm.",
+          "Posicione as folhas para as cruzes coincidirem: elas marcam o mesmo ponto da arte.",
+          "O mapa na primeira página mostra a ordem das folhas."
+        ]
+      },
+      "ko": {
+        "title": "용지 이어 붙이기",
+        "paras": [
+          "“{overlap}”는 그림 가장자리를 다음 장에도 인쇄합니다. 10 mm로 시작하세요.",
+          "십자 표시가 겹치도록 놓으세요. 같은 지점입니다.",
+          "첫 장의 지도가 용지 순서를 보여 줍니다."
+        ]
+      },
+      "ja": {
+        "title": "用紙をつなぐ",
+        "paras": [
+          "「{overlap}」は画像の端を次の用紙にも印刷します。まず10 mmで。",
+          "十字が重なるように並べます。同じ点を示しています。",
+          "1枚目の図が用紙の順番を示します。"
+        ]
+      },
+      "fr": {
+        "title": "Assembler les feuilles",
+        "paras": [
+          "« {overlap} » répète le bord du visuel sur la feuille suivante. Commence par 10 mm.",
+          "Pose les feuilles pour que les croix coïncident : elles marquent le même point.",
+          "Le plan sur la première page montre l’ordre des feuilles."
+        ]
+      },
+      "it": {
+        "title": "Unisci i fogli",
+        "paras": [
+          "“{overlap}” ripete il bordo dell’immagine sul foglio successivo. Parti da 10 mm.",
+          "Disponi i fogli in modo che le croci combacino: segnano lo stesso punto.",
+          "La mappa sulla prima pagina mostra l’ordine dei fogli."
         ]
       }
     },
@@ -728,6 +1323,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Ein Blatt ändert weder Motiv noch Größe. Zum Abschneiden nimm den Editor.",
           "Nur ein Teil nötig? Wähle „{one}“ und setze das Blatt an die Stelle."
         ]
+      },
+      "pt": {
+        "title": "Mova uma folha ou imprima um trecho",
+        "paras": [
+          "Arraste a folha sobre a arte. As setas movem 1 mm.",
+          "A folha não muda a arte nem o tamanho. Para cortar algo, use o editor.",
+          "Só precisa de um trecho? Escolha “{one}” e posicione a folha."
+        ]
+      },
+      "ko": {
+        "title": "용지를 옮기거나 일부만 인쇄",
+        "paras": [
+          "그림 위에서 용지를 끄세요. 화살표는 1 mm씩 옮깁니다.",
+          "용지는 그림이나 크기를 바꾸지 않습니다. 잘라내려면 편집기를 쓰세요.",
+          "일부만 필요하면 “{one}”을 고르고 용지를 놓으세요."
+        ]
+      },
+      "ja": {
+        "title": "用紙を動かすか一部だけ印刷",
+        "paras": [
+          "用紙を画像の上でドラッグします。矢印は1 mm動かします。",
+          "用紙を動かしても画像とサイズは変わりません。切り落とすにはエディターを使います。",
+          "一部だけ必要なら「{one}」を選び、用紙を置きます。"
+        ]
+      },
+      "fr": {
+        "title": "Déplacer une feuille ou imprimer une partie",
+        "paras": [
+          "Fais glisser la feuille sur le visuel. Les flèches la déplacent de 1 mm.",
+          "Une feuille ne change ni le visuel ni sa taille. Pour couper quelque chose, utilise l’éditeur.",
+          "Besoin d’une seule partie ? Choisis « {one} » et place la feuille."
+        ]
+      },
+      "it": {
+        "title": "Sposta un foglio o stampa una parte",
+        "paras": [
+          "Trascina il foglio sull’immagine. Le frecce lo spostano di 1 mm.",
+          "Il foglio non cambia né l’immagine né la sua misura. Per tagliare qualcosa usa l’editor.",
+          "Ti serve solo una parte? Scegli “{one}” e posiziona il foglio."
+        ]
       }
     },
     {
@@ -769,6 +1404,46 @@ export const HELP: Record<HelpSection, HelpItem[]> = {
           "Für maßgenauen Druck PDF verwenden: Die Zentimeter stehen in der Datei.",
           "PNG passt für Procreate und Nachrichten: Der Knopf „⤓ PNG“ speichert, was auf dem Bildschirm ist.",
           "Tonmarkierungen werden standardmäßig nicht gedruckt. Öffne die Ansicht „{values}“, gehe zu „{printmode}“ und wähle unter „{plab}“ „{pon}“ oder „{pmap}“."
+        ]
+      },
+      "pt": {
+        "title": "Escolha PDF ou PNG",
+        "paras": [
+          "Use PDF para imprimir no tamanho: os centímetros ficam gravados no arquivo.",
+          "PNG serve para o Procreate e mensagens: o botão “⤓ PNG” salva o que está na tela.",
+          "As etiquetas de tom não são impressas por padrão. Abra a visão “{values}”, vá em “{printmode}” e em “{plab}” escolha “{pon}” ou “{pmap}”."
+        ]
+      },
+      "ko": {
+        "title": "PDF와 PNG 선택",
+        "paras": [
+          "크기대로 인쇄하려면 PDF를 쓰세요. 센티미터가 파일에 저장됩니다.",
+          "PNG는 Procreate와 메시지용입니다. “⤓ PNG”는 화면의 내용을 저장합니다.",
+          "톤 태그는 기본으로 인쇄하지 않습니다. “{values}” 보기를 열고 “{printmode}”의 “{plab}”에서 “{pon}” 또는 “{pmap}”을 고르세요."
+        ]
+      },
+      "ja": {
+        "title": "PDFかPNGを選ぶ",
+        "paras": [
+          "サイズ通りの印刷はPDF。cmがファイルに記録されます。",
+          "PNGはProcreateやメッセージ向き。「⤓ PNG」は画面の内容を保存します。",
+          "階調タグは初期状態では印刷しません。「{values}」を開き、「{printmode}」の「{plab}」で「{pon}」か「{pmap}」を選びます。"
+        ]
+      },
+      "fr": {
+        "title": "PDF ou PNG",
+        "paras": [
+          "Utilise le PDF pour imprimer à la taille voulue : les centimètres sont inscrits dans le fichier.",
+          "Le PNG convient à Procreate et aux messages : le bouton « ⤓ PNG » enregistre ce qui est à l’écran.",
+          "Les étiquettes de tons ne sont pas imprimées par défaut. Ouvre la vue « {values} », va dans « {printmode} » et sous « {plab} » choisis « {pon} » ou « {pmap} »."
+        ]
+      },
+      "it": {
+        "title": "Scegli PDF o PNG",
+        "paras": [
+          "Usa il PDF per stampare a misura: i centimetri sono scritti nel file.",
+          "Il PNG va bene per Procreate e i messaggi: il pulsante “⤓ PNG” salva ciò che vedi.",
+          "Le etichette dei toni non si stampano in automatico. Apri la vista “{values}”, vai in “{printmode}” e in “{plab}” scegli “{pon}” o “{pmap}”."
         ]
       }
     }

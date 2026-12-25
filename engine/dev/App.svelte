@@ -27,7 +27,7 @@
   import { editSummary, isIdentity, NO_EDITS, type PhotoEdits } from '../src/core/edit';
   // The author's profile, a small link under the title. Empty url hides it.
   const INSTAGRAM = { url: 'https://www.instagram.com/vladimir_vishar/', handle: '@vladimir_vishar' };
-  import { i18n, LANGS, num, needsLangChoice, plural, setLang, t, type Key } from './i18n.svelte';
+  import { i18n, LANGS, num, needsLangChoice, plural, setLang, t, type Key, type Lang } from './i18n.svelte';
   import { DEFAULT_GRID, gridGeometry, type GridParams } from '../src/core/grid';
   import { askPersist, DRAFT, deleteProject, getProject, inMemory, exportProjectFile, getBlob, importProjectFile, listProjects, renameProject, saveProject, saveView, storageInfo, type ProjectMeta, type StorageInfo } from './projects';
   import type { FullExport, OpenResult, PaletteResult, ParityReport, PickResult, SvgExport, ViewResult } from '../src/types';
@@ -79,7 +79,7 @@
     const de = t(v.opposite ? 'cmp.de.opposite' : (`cmp.de.${v.dE}` as Key));
     if (v.dE === 'same') return t('cmp.sentenceSame', { de });
     const part = (k: string, p: CompareVerdict['value']) => t((p.step ? `cmp.${k}.${p.step}.${p.dir > 0 ? 'up' : 'down'}` : `cmp.${k}.0`) as Key);
-    return t('cmp.sentence', { de, parts: [part('v', v.value), part('w', v.warmth), part('c', v.chroma)].join(', ') });
+    return t('cmp.sentence', { de, parts: [part('v', v.value), part('w', v.warmth), part('c', v.chroma)].join(i18n.lang === 'ja' ? '、' : ', ') });
   }
 
   // Engine and storage errors come in Russian from the core: known ones are shown translated.
@@ -1057,7 +1057,7 @@
           stencil: async () => { const r = await engine!.exportStencil(); return { pageMm: r.pageMm, designMm: r.designMm, ms: r.ms, bytes: r.pdf.length, head: new TextDecoder().decode(r.pdf.subarray(0, 8)) }; },
           svg: async () => { const s = await engine!.exportSvg(); return { loops: s.loops, points: s.points, ms: s.ms, bytes: s.svg.length, head: s.svg.slice(0, 200) }; },
           report,
-          lang: (l: 'ru' | 'en' | 'es' | 'tr' | 'de') => setLang(l),
+          lang: (l: Lang) => setLang(l),
           help: (on: boolean) => { help = on; },
           grid: (patch: Partial<GridUi>) => { Object.assign(grid, patch); return $state.snapshot(grid); },
           projects: {
