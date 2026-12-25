@@ -169,7 +169,7 @@ class Engine {
       return this.tatSeg.res;
     };
     if (t.tool === 'pigments') {
-      const pg = t.pigments, { focus: _f, ...base } = pg, pkey = `${lv}:${this.calKey(t)}:${JSON.stringify(pg.mode === 'bg' ? [base.source, base.details, base.tonesL, base.blend] : { ...base, series: 0, tonesL: 0 })}`;
+      const pg = t.pigments, { focus: _f, focusMix: _m, ...base } = pg, pkey = `${lv}:${this.calKey(t)}:${JSON.stringify(pg.mode === 'bg' ? [base.source, base.details, base.tonesL, base.blend] : { ...base, series: 0, tonesL: 0 })}`;
       if (this.pig?.key !== pkey) {
         const tp = now(), photo = pg.source === 'photo';
         const src = photo ? this.design(lv, t).px : segment(pigmentSimplify(pg)).rgba, shift = photo ? PHOTO_SHIFT : 0;
@@ -182,7 +182,7 @@ class Engine {
           this.pig = { key: pkey, rgba: res.rgba, index: res.index, index2: res.index2, stats: { inks: res.inks, skinShare: res.skinShare, misses: res.misses, meanDE: res.meanDE, colors }, ms: now() - tp };
         }
       }
-      rgba = pg.focus === -1 ? this.pig.rgba : focusOn(this.pig.rgba, this.pig.index, pg.focus, this.pig.index2);
+      rgba = pg.focus === -1 ? this.pig.rgba : focusOn(this.pig.rgba, this.pig.index, pg.focus, this.pig.index2, pg.focusMix);
       if (onTone) rgba = onSkin(rgba, n, onTone);
       stats.pigments = this.pig.stats;
     } else if (t.tool === 'design') {

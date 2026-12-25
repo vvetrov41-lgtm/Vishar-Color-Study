@@ -187,10 +187,24 @@ describe('pigments', () => {
     const mix = pigmentMap(img.data, img.w, img.h, p, PHOTO_SHIFT);
     expect(mix.meanDE).toBeLessThan(flat.meanDE * 0.75);
     expect(mix.index2).toBeDefined();
-    // Focus on an ink also keeps the pixels where it is the second ink of the mix.
-    const j = mix.index2!.findIndex((k) => k >= 0), k = mix.index2![j];
-    const f = focusOn(mix.rgba, mix.index, k, mix.index2);
-    expect([...f.subarray(j * 4, j * 4 + 3)]).toEqual([...mix.rgba.subarray(j * 4, j * 4 + 3)]);
+    // Focus on a blended ink: alone by default, its mixes only when asked (owner's phone check 2026-12-25).
+    const at = (f: Uint8ClampedArray, i: number) => [...f.subarray(i * 4, i * 4 + 3)];
+    mix.inks.forEach((ink, k) => {
+      const own = focusOn(mix.rgba, mix.index, k, mix.index2), all = focusOn(mix.rgba, mix.index, k, mix.index2, true);
+      let pure = 0, part = 0;
+      for (let i = 0; i < mix.index.length; i++) {
+        const a = mix.index[i], b = mix.index2![i];
+        if (a === k && b < 0) pure++;
+        else if (a === k || b === k) {
+          part++;
+          expect(at(all, i)).toEqual(at(mix.rgba, i));
+          if (ink.pure > 0.002) expect(own[i * 4]).toBeGreaterThanOrEqual(190);
+        }
+      }
+      expect(Math.abs(pure / mix.index.length - ink.pure)).toBeLessThan(0.002);
+      expect(Math.abs(part / mix.index.length - ink.mixed)).toBeLessThan(0.01);
+      if (!pure) expect(own).toEqual(mix.rgba);
+    });
   });
 
   it('blend: a diluted ink on white is found as that ink, paper stays skin', () => {

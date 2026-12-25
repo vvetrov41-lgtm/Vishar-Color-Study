@@ -131,6 +131,7 @@ export function normalizeView(raw: unknown): ViewState {
         blend: bool(pg.blend, T.pigments.blend),
         source: one(pg.source, ['photo', 'patches'] as const, T.pigments.source),
         focus: int(pg.focus, T.pigments.focus, -2, 1000),
+        focusMix: bool(pg.focusMix, false),
         brand: typeof pg.brand === 'string' ? pg.brand : T.pigments.brand,
         maxInks: int(pg.maxInks, T.pigments.maxInks, 1, 16),
         details: int(pg.details, T.pigments.details, 0, 8),

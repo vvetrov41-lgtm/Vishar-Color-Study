@@ -203,12 +203,15 @@
   type Gesture =
     | { t: 'sheet'; i: number; x: number; y: number; sx: number; sy: number; moved: boolean }
     | { t: 'pan'; x: number; y: number; dx: number; dy: number }
-    | { t: 'size'; d: number; cm: number; moved: boolean };
+    // cm: the width when the second finger landed; raw: the width the fingers stand at now,
+    // unrounded; d: the distance between them at the last step.
+    | { t: 'size'; d: number; cm: number; raw: number; moved: boolean };
   let gesture: Gesture | null = null;
 
   const apart = () => {
     const [a, b] = [...pointers.values()];
-    return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+    // Fingers almost touching would turn a small move into a huge ratio.
+    return Math.max(24, Math.hypot(a[0] - b[0], a[1] - b[1]));
   };
   function fits(cm: number) {
     try { planSheets(s, cm * 10, (cm * 10 * frame[1]) / frame[0], ruler); return true; } catch { return false; }
@@ -228,13 +231,16 @@
   }
   function down(e: PointerEvent) {
     if (e.button > 0 || !svg) return;
+    // A first finger starts afresh: one whose lift never arrived would count as the second,
+    // and the width would follow the distance to a spot nobody is touching.
+    if (e.isPrimary && pointers.size) release();
     svg.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     frozen ??= bounds();
     if (pointers.size === 2) {
       // A sheet being dragged by the first finger goes back: this is a resize now.
       drag = null;
-      gesture = busy ? null : { t: 'size', d: apart(), cm: widthCm, moved: false };
+      gesture = busy ? null : { t: 'size', d: apart(), cm: widthCm, raw: widthCm, moved: false };
       return;
     }
     if (pointers.size > 2) return;
@@ -258,12 +264,23 @@
     if (g.t === 'size') {
       if (pointers.size < 2) return;
       const d = apart();
-      // Two fingers resting do not round a typed width.
-      if (!g.moved && Math.abs(d - g.d) < 8) return;
-      g.moved = true;
-      const cm = Math.min(200, Math.max(1, Math.round((g.cm * d * 2) / g.d) / 2));
+      // Two fingers resting do not round a typed width. Sizing counts from where the fingers
+      // left the dead zone, so it starts without a jump.
+      if (!g.moved) {
+        if (Math.abs(d - g.d) < 8) return;
+        g.moved = true;
+        g.d = d;
+        return;
+      }
+      // Step by step, not from the first distance: at a limit the fingers can turn back and the
+      // width follows at once, with no travel to undo first.
+      const raw = Math.min(200, Math.max(1, (g.raw * d) / g.d));
+      g.d = d;
+      const cm = Math.round(raw * 2) / 2;
       // A size with more sheets than the layout allows is not taken: the last one that fits stays.
-      if (fits(cm)) pinch = { cm, from: g.cm };
+      if (!fits(cm)) return;
+      g.raw = raw;
+      pinch = { cm, from: g.cm };
     } else if (g.t === 'pan') {
       cam = { z: cam.z, dx: g.dx - (e.clientX - g.x) / scale, dy: g.dy - (e.clientY - g.y) / scale };
     } else {
@@ -296,8 +313,11 @@
     const el = svg;
     if (!el) return;
     el.addEventListener('wheel', wheel, { passive: false });
+    // Safari's own page zoom gesture must not start over the picture.
+    const noZoom = (e: Event) => e.preventDefault();
+    el.addEventListener('gesturestart', noZoom);
     // If the picture goes away under the fingers, their up events never arrive.
-    return () => { el.removeEventListener('wheel', wheel); untrack(release); };
+    return () => { el.removeEventListener('wheel', wheel); el.removeEventListener('gesturestart', noZoom); untrack(release); };
   });
 
   // --- export
@@ -525,7 +545,7 @@
 </div>
 
 <style>
-  .print-stage { position: relative; flex: 1; min-width: 0; min-height: 320px; height: 100%; overflow: hidden; display: grid; place-items: center; }
+  .print-stage { position: relative; flex: 1; min-width: 0; min-height: 320px; height: 100%; overflow: hidden; display: grid; place-items: center; touch-action: none; }
   .print-stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
   .sheet { outline: none; }
   .sheet rect.under, .sheet rect.edge { fill: none; vector-effect: non-scaling-stroke; }

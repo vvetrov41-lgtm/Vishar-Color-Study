@@ -175,7 +175,7 @@ try {
       await settle();
       const view = await page.evaluate(() => window.__engineDev.report().view.view);
       if (k === 1) {
-        await page.locator('section.card.controls .primary').last().filter({ hasText: /палитр|palette|paleta|palet/i }).click();
+        await page.locator('section.card.controls .primary', { hasText: /палитр|palette|paleta|palet/i }).click();
         await settle();
         await page.waitForFunction(() => window.__engineDev.report().stage2.palette, null, { timeout: 30000 });
         // A palette swatch goes straight into the selected compare slot.
@@ -186,10 +186,13 @@ try {
         const want = (await page.locator('section.card.controls .swatches button').first().getAttribute('aria-label')).split(': ')[1];
         check(first === want, `${lang}: palette swatch fills compare slot A (${first} = ${want})`);
         // Art paints: oil, one brand, the split-primary preset, then a mixing recipe for a picked colour.
-        const sel = page.locator('section.card.controls select');
-        await sel.first().selectOption('oil');
-        await page.locator('section.card.controls select option', { hasText: 'Winsor & Newton' }).first().waitFor({ state: 'attached', timeout: 30000 });
-        await sel.nth(1).selectOption({ label: 'Winsor & Newton' });
+        // Paints are plain buttons (a native menu did not keep the choice on the owner's iPhone).
+        await page.locator('[data-testid=art-types] [data-type=oil]').click();
+        const brand = page.locator('[data-testid=art-brands] button', { hasText: 'Winsor & Newton' });
+        await brand.waitFor({ timeout: 30000 });
+        await brand.click();
+        check(await brand.getAttribute('aria-pressed') === 'true' && await page.locator('[data-testid=art-types] [data-type=oil]').getAttribute('aria-pressed') === 'true', `${lang}: the paint type and brand stay chosen`);
+        check(await page.locator('[data-testid=palette-thumb] i').count() >= 5, `${lang}: the palette tile has a colour preview`);
         await page.locator('section.card.controls button', { hasText: /^(Выбрать|Choose|Elegir|Seç|Auswählen)$/ }).click();
         await page.locator('section.card.controls button', { hasText: /Тёплый и холодный|Split primary|Cálido y frío|Ayrık ana renkler|Geteilte Primärfarben/ }).click();
         const nMine = await page.locator('.minedots .dot').count();
@@ -446,7 +449,7 @@ try {
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`http://localhost:${PORT}/?draft=0`);
     await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
-    check(await page.locator('.langstep button').count() === 5 && await page.locator('.tri').count() === 0, `first run ${device}: the language is asked first`);
+    check(await page.locator('.langstep button').count() === 10 && await page.locator('.tri').count() === 0, `first run ${device}: the language is asked first`);
     mkdirSync(`${OUT}/first-run`, { recursive: true });
     await page.screenshot({ path: `${OUT}/first-run/${device}-language.png` });
     await page.getByRole('button', { name: 'Türkçe' }).click();
