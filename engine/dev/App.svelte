@@ -2993,7 +2993,8 @@
   /* Shell (B4): the photo fills the screen; only the panel scrolls. */
   :global(html), :global(body) { height: 100%; overflow: hidden; }
   .app {
-    display: grid; height: 100vh; height: 100dvh; overflow: hidden;
+    /* border-box: the safe-area padding is part of the screen height, not added to it. */
+    display: grid; box-sizing: border-box; height: 100vh; height: 100dvh; overflow: hidden;
     grid-template: 'top' auto 'stage' minmax(0, 1fr) 'strip' auto 'panel' auto 'nav' auto / minmax(0, 1fr);
     padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
@@ -3074,7 +3075,9 @@
       grid-template: 'top top top' auto 'nav stage panel' minmax(0, 1fr) 'nav strip panel' auto / 76px minmax(0, 1fr) clamp(272px, 30vw, 360px);
     }
     .app.empty { grid-template-rows: auto minmax(0, 1fr) 0; }
-    .modes { flex-direction: column; justify-content: flex-start; border-top: none; border-right: 1px solid var(--line); overflow-y: auto; }
+    /* Side by side the strip and the panel reach the bottom too: keep all three above the home indicator. */
+    .app { padding-bottom: env(safe-area-inset-bottom); }
+    .modes { flex-direction: column; justify-content: flex-start; padding-bottom: 4px; border-top: none; border-right: 1px solid var(--line); overflow-y: auto; }
     .modes button { flex: none; padding: 8px 0; }
     .panel { border-top: none; border-left: 1px solid var(--line); }
     .grab { pointer-events: none; }
