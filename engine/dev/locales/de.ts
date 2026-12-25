@@ -196,6 +196,7 @@ export const de: Record<keyof typeof ru, string> = {
 
   'tat.skinVersion': 'Du arbeitest mit der Hautversion: {tone}',
   'tat.sourceDesign': 'Ausgangsmotiv',
+  'tat.checkLines': 'Diese Linien prüfen',
   'tat.width': 'Tattoobreite, cm',
   'tat.allSettings': 'Einstellungen aller Werkzeuge',
   'tat.designHint': 'Das Motiv wie es ist, ohne Vereinfachung. Wähle oben ein Werkzeug: Jedes prüft eine Eigenschaft des Motivs.',

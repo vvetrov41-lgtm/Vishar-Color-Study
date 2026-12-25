@@ -196,6 +196,7 @@ export const en: Record<keyof typeof ru, string> = {
 
   'tat.skinVersion': 'You are working with the skin version: {tone}',
   'tat.sourceDesign': 'Source design',
+  'tat.checkLines': 'Check these lines',
   'tat.width': 'Tattoo width, cm',
   'tat.allSettings': 'Settings of all tools',
   'tat.designHint': 'The design as it is, without simplification. Choose a tool above: each checks one property of the design.',

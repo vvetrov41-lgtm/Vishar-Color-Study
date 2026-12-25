@@ -305,7 +305,12 @@
   const STUDY: Section[] = ['values', 'notan', 'temperature', 'simplify', 'drawing'];
   const COLOR: Section[] = ['palette', 'highlight'];
   let printing = $state(false);
-  const mode: Mode = $derived(printing ? 'print' : section === 'original' ? 'photo' : COLOR.includes(section) ? 'color' : section === 'tattoo' ? 'tattoo' : 'study');
+  // Drawing is one view with two doors: «Разбор», and a tool row entry in «Тату». The flag only says
+  // which door was used; the parameters and exports are the same vs.drawing either way.
+  let drawingInTattoo = $state(false);
+  const tattooDrawing = $derived(section === 'drawing' && drawingInTattoo);
+  let lastTattoo: 'tattoo' | 'drawing' = 'tattoo';
+  const mode: Mode = $derived(printing ? 'print' : section === 'original' ? 'photo' : COLOR.includes(section) ? 'color' : section === 'tattoo' || tattooDrawing ? 'tattoo' : 'study');
   const tip: Key | undefined = $derived.by(() => {
     if (tips.off) return undefined;
     const list: Key[] = mode === 'photo' ? ['tip.tap', 'tip.study']
@@ -316,13 +321,32 @@
     return list.find((k) => !tips.seen.includes(k));
   });
   let lastStudy: Section = 'values', lastColor: Section = 'palette';
-  $effect(() => { if (STUDY.includes(section)) lastStudy = section; else if (COLOR.includes(section)) lastColor = section; });
+  $effect(() => {
+    if (section === 'tattoo' || tattooDrawing) lastTattoo = tattooDrawing ? 'drawing' : 'tattoo';
+    else if (STUDY.includes(section)) lastStudy = section;
+    else if (COLOR.includes(section)) lastColor = section;
+  });
   function goMode(m: Mode) {
     printing = m === 'print';
     hint = null;
     setWipe(null);
     if (m === 'print') { if (panel === 'min') panel = 'half'; return; }
-    openSection(m === 'photo' ? 'original' : m === 'study' ? lastStudy : m === 'color' ? lastColor : 'tattoo');
+    if (m === 'tattoo' && lastTattoo === 'drawing') openTattooDrawing();
+    else openSection(m === 'photo' ? 'original' : m === 'study' ? lastStudy : m === 'color' ? lastColor : 'tattoo');
+  }
+  function openTattooDrawing() {
+    openSection('drawing');
+    drawingInTattoo = true;
+  }
+  function openTool(k: TattooTool) {
+    vs.tattoo.tool = k;
+    vs.tattoo.pigments.focus = -1;
+    openSection('tattoo');
+  }
+  /** From the drawing straight to «Линии», reading these same lines. */
+  function checkDrawingLines() {
+    vs.tattoo.lines.source = 'drawing';
+    openTool('lines');
   }
   function goSection(v: Section) {
     printing = false;
@@ -468,6 +492,7 @@
       const blob = await engine.exportWork(), name = stepName();
       vs.tattoo.pigments.focus = -1;
       vs.tattoo.tool = 'design';
+      lastTattoo = 'tattoo';
       await openBlob(blob, name, true);
       chain = [...chain, { label: name, blob }];
       palette = null; current = null; picked = null;
@@ -577,6 +602,8 @@
       Object.assign(vs, view);
       vs.print = view.print;
       section = (TABS.some(([k]) => k === vs.view) ? vs.view : 'original') as Section;
+      drawingInTattoo = false;
+      lastTattoo = 'tattoo';
       chain = steps;
       project = p.id === DRAFT ? null : { id: p.id, name: p.name };
       if (project) { photoName = p.name; await forgetDraft(); }
@@ -1048,7 +1075,7 @@
     const t0 = performance.now();
     try {
       const r = await engine.open(blob, { edits: edits ? $state.snapshot(edits) as PhotoEdits : null });
-      if (!keep) { editMsg = ''; vs.tattoo.tool = 'design'; }
+      if (!keep) { editMsg = ''; vs.tattoo.tool = 'design'; drawingInTattoo = false; lastTattoo = 'tattoo'; }
       if (!keep && !loadingProject) {
         project = null;
         lsSet(LAST_KEY, null);
@@ -1225,6 +1252,7 @@
     error = '';
     if (v !== section) { current = null; picked = null; loupeAt = null; hint = null; if (bodyBox) bodyBox.scrollTop = 0; }
     section = v;
+    drawingInTattoo = false;
     setView(v === 'palette' ? 'original' : v);
   }
 
@@ -1929,6 +1957,10 @@
         <label class="row"><span>{t('simp.darkDelta')} {@render i('simp.darkDelta')}</span> <b>{vs.simplify.darkDelta}</b><input type="range" min="5" max="40" bind:value={vs.simplify.darkDelta} /></label>
       {/if}
     {:else if vs.view === 'drawing'}
+      {#if tattooDrawing}
+        {@render toolRow('drawing')}
+        <div class="row"><button onclick={checkDrawingLines}>{t('tat.checkLines')}</button></div>
+      {/if}
       <div class="row">
         <span>{t('common.style')} {@render i('draw.mode')}</span>
         <div class="seg">
@@ -1947,10 +1979,7 @@
       {#if svgInfo}<p class="muted">{t('draw.svgInfo', { loops: svgInfo.loops, points: svgInfo.points, kb: Math.round(svgInfo.bytes / 1024), ms: svgInfo.ms })}</p>{/if}
     {:else if vs.view === 'tattoo'}
       {@const tt = vs.tattoo}
-      <div class="seg wrap">
-        {#each TOOLS as [k, key]}<button class:active={tt.tool === k} onclick={() => { vs.tattoo.tool = k; vs.tattoo.pigments.focus = -1; }}>{t(key)}</button>{/each}
-        {@render i('tat.tool')}
-      </div>
+      {@render toolRow(tt.tool)}
       {#if tt.tool !== 'skin' && tt.skin.use}
         <div class="row"><span class="muted">{t('tat.skinVersion', { tone: toneName(tt.skin.tone) })} <span class="dot" style="background: rgb({skinRgb(tt.skin).join(',')})"></span></span><button onclick={() => (vs.tattoo.skin.use = false)}>{t('tat.sourceDesign')}</button></div>
       {/if}
@@ -2757,6 +2786,16 @@
   <span class="i" role="button" tabindex="0" aria-label={hints[key]?.[0] ? `${t('common.whatIs')}: ${hints[key][0]}` : t('common.whatIs')}
     onclick={(e) => { e.preventDefault(); e.stopPropagation(); hint = hint === key ? null : key; }}
     onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hint = hint === key ? null : key; } }}>i</span>
+{/snippet}
+
+{#snippet toolRow(current: TattooTool | 'drawing')}
+  <div class="seg wrap" role="group" aria-label={t('mode.tattoo')}>
+    {#each TOOLS as [k, key]}
+      {#if k === 'lines'}<button class:active={current === 'drawing'} aria-pressed={current === 'drawing'} onclick={openTattooDrawing}>{t('tab.drawing')}</button>{/if}
+      <button class:active={current === k} aria-pressed={current === k} onclick={() => openTool(k)}>{t(key)}</button>
+    {/each}
+    {@render i('tat.tool')}
+  </div>
 {/snippet}
 
 {#snippet tipCard()}

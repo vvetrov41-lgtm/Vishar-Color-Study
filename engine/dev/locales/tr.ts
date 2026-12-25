@@ -196,6 +196,7 @@ export const tr: Record<keyof typeof ru, string> = {
 
   'tat.skinVersion': 'Deri sürümüyle çalışıyorsun: {tone}',
   'tat.sourceDesign': 'Kaynak tasarım',
+  'tat.checkLines': 'Bu çizgileri kontrol et',
   'tat.width': 'Dövme genişliği, cm',
   'tat.allSettings': 'Tüm araçların ayarları',
   'tat.designHint': 'Tasarım sadeleştirilmeden, olduğu gibi. Yukarıdan bir araç seç: her biri tasarımın bir özelliğini kontrol eder.',
