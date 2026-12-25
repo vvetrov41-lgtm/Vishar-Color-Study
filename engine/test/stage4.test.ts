@@ -207,6 +207,19 @@ describe('pigments', () => {
     });
   });
 
+  it('blend: a region under 0.05 % still counts as used, as the focus shows it', () => {
+    const two = INKS.filter((i) => i.brand === 'Radiant Colors' && i.conf === 'm' && i.family !== 'black' && i.family !== 'white');
+    const rgb = (h: string) => { const v = parseInt(h.slice(1), 16); return [v >> 16, (v >> 8) & 255, v & 255] as [number, number, number]; };
+    const a = two[0], b = two.find((i) => Math.hypot(i.lab[1] - a.lab[1], i.lab[2] - a.lab[2]) > 60)!;
+    const w = 200, h = 100, px = paint(w, h, (x, y) => rgb(y === 0 && x < 4 ? b.hex : a.hex));
+    const r = pigmentMap(px, w, h, { ...DEFAULT_PIGMENTS, maxInks: 2, include: [a.id, b.id] });
+    const k = r.inks.findIndex((i) => i.id === b.id), ink = r.inks[k];
+    expect(ink.pure + ink.mixed).toBeGreaterThan(0);
+    expect(ink.pure + ink.mixed).toBeLessThan(0.0005);
+    expect(focusOn(r.rgba, r.index, k, r.index2, true)[0]).toBe(r.rgba[0]);
+    expect(focusOn(r.rgba, r.index, k, r.index2, true)[(w * 50) * 4]).toBeGreaterThanOrEqual(190);
+  });
+
   it('blend: a diluted ink on white is found as that ink, paper stays skin', () => {
     const ink = INKS.find((i) => i.brand === 'Radiant Colors' && i.conf === 'm' && i.family !== 'black' && i.family !== 'white')!;
     const v = parseInt(ink.hex.slice(1), 16), c = [v >> 16, (v >> 8) & 255, v & 255];

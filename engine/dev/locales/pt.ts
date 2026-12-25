@@ -211,6 +211,8 @@ export const pt: Record<keyof typeof ru, string> = {
   'pig.pureShown': 'Aparecem só as áreas em que esta tinta é usada sozinha. Tons mais claros que a amostra vêm da diluição. Abaixo, as cores que ela dá em misturas.',
   'pig.pureNone': 'Ela nunca é usada sozinha, só em misturas, por isso nada é destacado na arte.',
   'pig.mixShown': 'Aparecem todas as áreas em que ela entra na mistura: ali a cor é compartilhada e pode ser bem diferente.',
+  'pig.ofDesign': '{p} da área da arte',
+  'pig.mixColours': 'Cores da mistura: {list}',
   'pig.stats': 'Diferença média em relação à arte ΔE {de} · pele sem tinta {skin}%',
   'pig.fromBottle': 'cor da foto do frasco',
   'pig.yourChoice': 'sua escolha',

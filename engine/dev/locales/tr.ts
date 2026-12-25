@@ -230,6 +230,8 @@ export const tr: Record<keyof typeof ru, string> = {
   'pig.pureShown': 'Yalnızca bu mürekkebin tek başına kullanıldığı yerler görünür. Örnekten açık tonlar seyreltmeyle çıkar. Altta karışımlarda verdiği renkler var.',
   'pig.pureNone': 'Hiçbir yerde tek başına değil, yalnızca karışımlarda; bu yüzden tasarımda bir yer öne çıkarılmaz.',
   'pig.mixShown': 'Karışımında bu mürekkep olan tüm yerler görünür: oradaki renk ortaktır ve çok farklı olabilir.',
+  'pig.ofDesign': 'tasarım alanının {p} kadarı',
+  'pig.mixColours': 'Karışım renkleri: {list}',
   'pig.stats': 'Tasarımdan ortalama fark ΔE {de} · boş deri %{skin}',
   'pig.fromBottle': 'şişe fotoğrafından renk',
   'pig.yourChoice': 'senin seçimin',

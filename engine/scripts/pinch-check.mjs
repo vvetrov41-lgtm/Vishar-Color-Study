@@ -80,6 +80,22 @@ try {
   await touch('touchCancel');
   await page.waitForTimeout(400);
 
+  // A third finger comes, moves and goes: the pinch of the first two carries on.
+  await spread(100, 200);
+  const two = await width(), pair = [[cx - 100, 1], [cx + 100, 2]];
+  await touch('touchStart', ...pair, [cx, 3]);
+  await touch('touchMove', ...pair, [cx + 80, 3]);
+  await touch('touchEnd', [cx + 80, 3]);
+  check(await width() === two && await badge.count() === 1, `a third finger changes nothing (${await width()} cm)`);
+  await at2(150);
+  const carried = await width();
+  await touch('touchEnd');
+  await page.waitForTimeout(400);
+  check(carried < two && await width() === carried && await badge.count() === 0, `the two fingers go on resizing afterwards (${two} → ${carried} cm)`);
+  await input.fill(String(set));
+  await input.press('Enter');
+  await page.waitForTimeout(400);
+
   // A lift that never arrives must not leave a ghost finger behind.
   await page.evaluate(() => {
     window.__eat = (e) => e.stopPropagation();

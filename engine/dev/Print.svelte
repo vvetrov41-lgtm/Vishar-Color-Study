@@ -234,6 +234,8 @@
     // A first finger starts afresh: one whose lift never arrived would count as the second,
     // and the width would follow the distance to a spot nobody is touching.
     if (e.isPrimary && pointers.size) release();
+    // Two fingers make the gesture. A third is not tracked, so it cannot move, end or cancel it.
+    if (pointers.size >= 2) return;
     svg.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     frozen ??= bounds();
@@ -243,7 +245,6 @@
       gesture = busy ? null : { t: 'size', d: apart(), cm: widthCm, raw: widthCm, moved: false };
       return;
     }
-    if (pointers.size > 2) return;
     const matrix = svg.getScreenCTM();
     if (!matrix) return;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());

@@ -230,6 +230,8 @@ export const es: Record<keyof typeof ru, string> = {
   'pig.pureShown': 'Se ven solo las zonas donde esta tinta va sola. Los tonos más claros que la muestra salen al diluir. Abajo, los colores que da en mezclas.',
   'pig.pureNone': 'Nunca va sola, solo en mezclas, así que no se destaca nada en el diseño.',
   'pig.mixShown': 'Se ven todas las zonas donde entra en la mezcla: allí el color es conjunto y puede ser muy distinto.',
+  'pig.ofDesign': '{p} del área del diseño',
+  'pig.mixColours': 'Colores de la mezcla: {list}',
   'pig.stats': 'Diferencia media con el diseño ΔE {de} · piel sin tinta {skin}%',
   'pig.fromBottle': 'color por foto del frasco',
   'pig.yourChoice': 'elegida por ti',

@@ -211,6 +211,8 @@ export const it: Record<keyof typeof ru, string> = {
   'pig.pureShown': 'Si vedono solo le zone in cui questo inchiostro è usato da solo. I toni più chiari del campione vengono dalla diluizione. Sotto, i colori che dà in miscela.',
   'pig.pureNone': 'Non è mai usato da solo, solo in miscela, quindi sul bozzetto non viene evidenziato nulla.',
   'pig.mixShown': 'Si vedono tutte le zone in cui entra nella miscela: lì il colore è condiviso e può essere molto diverso.',
+  'pig.ofDesign': '{p} dell’area del bozzetto',
+  'pig.mixColours': 'Colori della miscela: {list}',
   'pig.stats': 'Differenza media dal bozzetto ΔE {de} · pelle libera {skin}%',
   'pig.fromBottle': 'colore dalla foto del flacone',
   'pig.yourChoice': 'scelta tua',

@@ -230,6 +230,8 @@ export const en: Record<keyof typeof ru, string> = {
   'pig.pureShown': 'Only places where this ink is used alone are shown. Shades lighter than the swatch come from dilution. Below are the colours it gives in mixes.',
   'pig.pureNone': 'It is never used alone, only in mixes, so nothing is singled out on the design.',
   'pig.mixShown': 'All places with this ink in the mix are shown: the colour there is shared and can look quite different.',
+  'pig.ofDesign': '{p} of the artwork area',
+  'pig.mixColours': 'Mix colours: {list}',
   'pig.stats': 'Mean difference from the design ΔE {de} · bare skin {skin}%',
   'pig.fromBottle': 'colour from bottle photo',
   'pig.yourChoice': 'your choice',

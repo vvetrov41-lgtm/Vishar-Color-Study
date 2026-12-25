@@ -230,6 +230,8 @@ export const de: Record<keyof typeof ru, string> = {
   'pig.pureShown': 'Zu sehen sind nur Stellen, an denen diese Farbe allein steht. Hellere Töne als im Farbfeld entstehen durch Verdünnen. Darunter die Farben, die sie in Mischungen ergibt.',
   'pig.pureNone': 'Sie steht nirgends allein, nur in Mischungen, deshalb ist auf dem Motiv nichts hervorgehoben.',
   'pig.mixShown': 'Zu sehen sind alle Stellen, an denen sie mitgemischt ist: Die Farbe dort ist gemeinsam und kann ganz anders wirken.',
+  'pig.ofDesign': '{p} der Motivfläche',
+  'pig.mixColours': 'Mischfarben: {list}',
   'pig.stats': 'Mittlere Abweichung vom Motiv ΔE {de} · freie Haut {skin} %',
   'pig.fromBottle': 'Farbe aus Flaschenfoto',
   'pig.yourChoice': 'deine Wahl',

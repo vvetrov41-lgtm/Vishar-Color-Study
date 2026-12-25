@@ -211,6 +211,8 @@ export const ja: Record<keyof typeof ru, string> = {
   'pig.pureShown': 'このインクを単独で使う部分だけを表示しています。見本より薄い色は希釈によるものです。下は混色で出る色です。',
   'pig.pureNone': '単独では使われず混色のみのため、下絵は絞り込みません。',
   'pig.mixShown': 'このインクが混ざる部分をすべて表示しています。色は混色の結果なので、大きく違って見えることがあります。',
+  'pig.ofDesign': '下絵の面積の{p}',
+  'pig.mixColours': '混色の色: {list}',
   'pig.stats': '下絵との平均差 ΔE {de} · 素肌 {skin}%',
   'pig.fromBottle': 'ボトル写真から推定した色',
   'pig.yourChoice': 'あなたの選択',

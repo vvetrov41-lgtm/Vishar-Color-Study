@@ -93,7 +93,10 @@ export interface UsedInk {
   id: string; name: string; line: string; hex: string; conf: Confidence;
   /** Share of the design where this ink gives most of the colour (the list is ordered by it). */
   share: number;
-  /** Share where no other ink is mixed in, and share where one is. Flat mode: all pure. */
+  /**
+   * Area where no other ink is mixed in, and area where one is (flat mode: all pure). Not
+   * rounded, like the pair areas: a few pixels must not read as «never», they still light up.
+   */
   pure: number;
   mixed: number;
   mixes: InkMixArea[];
@@ -357,13 +360,13 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
       return hex(mixRgb[list[i]]);
     }))];
     const x = Math.floor(key / m), y = key % m;
-    mixes[x].push({ with: y, share: round3(total / n), shades });
-    mixes[y].push({ with: x, share: round3(total / n), shades });
+    mixes[x].push({ with: y, share: total / n, shades });
+    mixes[y].push({ with: x, share: total / n, shades });
   }
   const inks = order.map((j, r) => {
     const c = cand[chosen[j]], own = mixes[r].sort((a, b) => b.share - a.share);
     const inMix = own.reduce((s, x) => s + x.share, 0);
-    return { id: c.id, name: c.name, line: c.line, hex: c.hex, conf: c.conf, share: round3(used[j] / n), pure: round3(pure[r] / n), mixed: round3(inMix), mixes: own };
+    return { id: c.id, name: c.name, line: c.line, hex: c.hex, conf: c.conf, share: round3(used[j] / n), pure: pure[r] / n, mixed: inMix, mixes: own };
   });
   return { rgba: out, index, ...(index2 ? { index2 } : {}), inks, skinShare: round3(skinArea / n), misses: misses.slice(0, 8), meanDE: round1(sumDE / n), ms: Math.round(performance.now() - t0) };
 }

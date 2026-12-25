@@ -211,6 +211,8 @@ export const ko: Record<keyof typeof ru, string> = {
   'pig.pureShown': '이 잉크를 단독으로 쓰는 부분만 보입니다. 견본보다 옅은 색은 희석한 것입니다. 아래는 섞었을 때 나오는 색입니다.',
   'pig.pureNone': '단독으로는 쓰이지 않고 혼합에만 쓰이므로 도안에서 따로 강조하지 않습니다.',
   'pig.mixShown': '이 잉크가 섞인 모든 부분이 보입니다. 색은 섞인 결과라 많이 다를 수 있습니다.',
+  'pig.ofDesign': '도안 면적의 {p}',
+  'pig.mixColours': '혼합 색: {list}',
   'pig.stats': '도안과의 평균 차이 ΔE {de} · 맨살 {skin}%',
   'pig.fromBottle': '병 사진으로 추정한 색',
   'pig.yourChoice': '직접 선택',

@@ -211,6 +211,8 @@ export const fr: Record<keyof typeof ru, string> = {
   'pig.pureShown': 'Seules les zones où cette encre est utilisée seule sont visibles. Les tons plus clairs que la pastille viennent de la dilution. Dessous, les couleurs qu’elle donne en mélange.',
   'pig.pureNone': 'Elle n’est jamais seule, seulement en mélange : rien n’est mis en évidence sur le visuel.',
   'pig.mixShown': 'Toutes les zones où elle entre dans le mélange sont visibles : la couleur y est commune et peut être très différente.',
+  'pig.ofDesign': '{p} de la surface du visuel',
+  'pig.mixColours': 'Couleurs du mélange : {list}',
   'pig.stats': 'Écart moyen avec le visuel ΔE {de} · peau nue {skin}%',
   'pig.fromBottle': 'couleur d’après la photo du flacon',
   'pig.yourChoice': 'ton choix',
