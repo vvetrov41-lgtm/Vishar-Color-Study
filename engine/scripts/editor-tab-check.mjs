@@ -1,5 +1,5 @@
 // The «Editor» tab: six tabs fit on compact phones, portrait and wide, with safe-area insets, in all
-// five languages; the tab opens the one editor over the current section, and «Cancel» and «Done»
+// ten languages; the tab opens the one editor over the current section, and «Cancel» and «Done»
 // come back to it with the photo, work chain and view kept, also after a reload.
 //   npm run build && node scripts/editor-tab-check.mjs [OUT]
 import { spawn } from 'node:child_process';
@@ -14,8 +14,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 let failed = false;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed = true; };
 
-const LABELS = { ru: 'Редактор', en: 'Editor', es: 'Editor', tr: 'Düzenle', de: 'Editor' };
-const SAMPLE = { ru: 'Флэш', en: 'Flash', es: 'Flash', tr: 'Flash', de: 'Flash' };
+const LABELS = { ru: 'Редактор', en: 'Editor', es: 'Editor', tr: 'Düzenle', de: 'Editor', pt: 'Editor', ko: '편집', ja: '編集', fr: 'Éditeur', it: 'Editor' };
+const SAMPLE = { ru: 'Флэш', en: 'Flash', es: 'Flash', tr: 'Flash', de: 'Flash', pt: 'Flash', ko: '플래시', ja: 'フラッシュ', fr: 'Flash', it: 'Flash' };
 const SCREENS = [
   ['se', 320, 568, {}],
   ['phone', 390, 844, { top: 47, bottom: 34 }],

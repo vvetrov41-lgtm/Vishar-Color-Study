@@ -11,6 +11,11 @@
 		<string>es</string>
 		<string>tr</string>
 		<string>de</string>
+		<string>pt-BR</string>
+		<string>ko</string>
+		<string>ja</string>
+		<string>fr</string>
+		<string>it</string>
 	</array>
 	<key>CFBundleDisplayName</key>
         <string>Color Study</string>

@@ -1,16 +1,22 @@
-// Interface language: Russian, English, Spanish, Turkish, German. The choice is remembered on the device;
+// Interface language: Russian, English, Spanish, Turkish, German, Portuguese (Brazil), Korean, Japanese,
+// French, Italian. The choice is remembered on the device;
 // the first time it follows the device language (ru/uk/be/kk → Russian, es/ca/gl/eu → Spanish,
-// tr → Turkish, de → German, anything else → English). `?lang=xx` in the address overrides both, for tests and links.
+// tr → Turkish, de → German, pt, ko, ja, fr, it → the same language, anything else → English). `?lang=xx` in the address overrides both, for tests and links.
 import { ru } from './locales/ru';
 import { en } from './locales/en';
 import { es } from './locales/es';
 import { tr } from './locales/tr';
 import { de } from './locales/de';
+import { pt } from './locales/pt';
+import { ko } from './locales/ko';
+import { ja } from './locales/ja';
+import { fr } from './locales/fr';
+import { it } from './locales/it';
 
-export type Lang = 'ru' | 'en' | 'es' | 'tr' | 'de';
+export type Lang = 'ru' | 'en' | 'es' | 'tr' | 'de' | 'pt' | 'ko' | 'ja' | 'fr' | 'it';
 export type Key = keyof typeof ru;
-export const LANGS: Array<[Lang, string, string]> = [['ru', 'Русский', 'RU'], ['en', 'English', 'EN'], ['es', 'Español', 'ES'], ['tr', 'Türkçe', 'TR'], ['de', 'Deutsch', 'DE']];
-export const DICTS: Record<Lang, Record<Key, string>> = { ru, en, es, tr, de };
+export const LANGS: Array<[Lang, string, string]> = [['ru', 'Русский', 'RU'], ['en', 'English', 'EN'], ['es', 'Español', 'ES'], ['tr', 'Türkçe', 'TR'], ['de', 'Deutsch', 'DE'], ['pt', 'Português', 'PT'], ['ko', '한국어', 'KO'], ['ja', '日本語', 'JA'], ['fr', 'Français', 'FR'], ['it', 'Italiano', 'IT']];
+export const DICTS: Record<Lang, Record<Key, string>> = { ru, en, es, tr, de, pt, ko, ja, fr, it };
 const STORE = 'vishar.lang';
 
 export function langFrom(list: readonly string[]): Lang {
@@ -19,7 +25,7 @@ export function langFrom(list: readonly string[]): Lang {
     if (b === 'ru' || b === 'uk' || b === 'be' || b === 'kk') return 'ru';
     if (b === 'es' || b === 'ca' || b === 'gl' || b === 'eu') return 'es';
     if (b === 'tr') return 'tr';
-    if (b === 'de') return 'de';
+    if (b === 'de' || b === 'pt' || b === 'ko' || b === 'ja' || b === 'fr' || b === 'it') return b;
     if (b === 'en') return 'en';
   }
   return 'en';
@@ -44,12 +50,15 @@ export function needsLangChoice(): boolean {
   try { return !localStorage.getItem(STORE); } catch { return false; }
 }
 
+/** BCP 47 tag of a language: the Portuguese texts are Brazilian. */
+export const localeTag = (l: Lang): string => (l === 'pt' ? 'pt-BR' : l);
+
 export const i18n = $state({ lang: detect() });
-if (typeof document !== 'undefined') document.documentElement.lang = i18n.lang;
+if (typeof document !== 'undefined') document.documentElement.lang = localeTag(i18n.lang);
 
 export function setLang(l: Lang) {
   i18n.lang = l;
-  document.documentElement.lang = l;
+  document.documentElement.lang = localeTag(l);
   try { localStorage.setItem(STORE, l); } catch {}
 }
 
@@ -62,12 +71,12 @@ export function t(key: Key, p?: Record<string, string | number>): string {
 
 /** Plural form by the language rules: keys `base.one`, `base.few`, `base.many`, `base.other`. */
 export function plural(n: number, base: string): string {
-  const form = new Intl.PluralRules(i18n.lang).select(n);
+  const form = new Intl.PluralRules(localeTag(i18n.lang)).select(n);
   const d = DICTS[i18n.lang] as Record<string, string>;
   return d[`${base}.${form}`] ?? d[`${base}.other`] ?? base;
 }
 
 /** Number with the language's decimal separator. */
 export function num(n: number, digits = 1): string {
-  return n.toLocaleString(i18n.lang, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+  return n.toLocaleString(localeTag(i18n.lang), { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 }
