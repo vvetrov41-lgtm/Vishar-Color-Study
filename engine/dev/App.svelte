@@ -877,17 +877,40 @@
 
   // Art paints: the catalogue loads on demand when a paint type is chosen in the palette.
   let artCat = $state<ArtCatalogue | null>(null);
-  let artSet = $state<ArtSet>({ type: '', brand: '', tint: false });
+  // The paint choice stays between visits, like «My paints».
+  const ART_KEY = 'vishar.artSet';
+  function loadArtSet(): ArtSet {
+    try {
+      const v = JSON.parse(localStorage.getItem(ART_KEY) ?? '{}');
+      const type = ART_TYPES.some(([id]) => id === v.type) ? (v.type as string) : '';
+      return { type, brand: type && typeof v.brand === 'string' ? v.brand : '', tint: v.tint === true };
+    } catch { return { type: '', brand: '', tint: false }; }
+  }
+  let artSet = $state<ArtSet>(loadArtSet());
+  $effect(() => { try { localStorage.setItem(ART_KEY, JSON.stringify(artSet)); } catch { /* private mode */ } });
   let artAlt = $state<string | null>(null);
   let artErr = $state('');
-  async function chooseArtType(type: string) {
-    artSet = { ...artSet, type, brand: '' };
+  function chooseArtType(type: string) {
+    if (type !== artSet.type) artSet = { ...artSet, type, brand: '' };
     artAlt = null;
-    if (!type || artCat) return;
+    void loadArtCat().then(showPaints);
+  }
+  /** After a choice the brands, colours and matched paints come to the top of the panel. */
+  let artResult = $state<HTMLDivElement>();
+  async function showPaints() {
+    await tick();
+    if (!artResult || !bodyBox) return;
+    bodyBox.scrollTop += artResult.getBoundingClientRect().top - bodyBox.getBoundingClientRect().top - 8;
+  }
+  async function loadArtCat() {
+    if (!artSet.type || artCat) return;
+    artErr = '';
     try {
       const res = await fetch('art-paints.json');
       if (!res.ok) throw new Error(`${res.status}`);
       artCat = parseArtCatalogue(await res.json());
+      // A stored brand the catalogue no longer has would hide every paint.
+      if (artSet.brand && !artCat.paints.some((p) => p.type === artSet.type && p.brand === artSet.brand)) artSet = { ...artSet, brand: '' };
     } catch (e) {
       artErr = t('art.loadFailed', { e: errText(e) });
     }
@@ -956,7 +979,19 @@
   /** Shows one pigment (or tone, −2 = skin) on the image; the same again shows all. */
   function focusPigment(k: number) {
     vs.tattoo.pigments.focus = vs.tattoo.pigments.focus === k ? -1 : k;
+    vs.tattoo.pigments.focusMix = false;
   }
+  /** Share of the design in whole percent; a small but real part is never shown as 0. */
+  const inkPct = (v: number) => (v > 0 && v < 0.005 ? '<1%' : `${Math.round(v * 100)}%`);
+  // The focus is a place in the ink list: when the list changes, it would point at another ink.
+  let inkSet = '';
+  $effect(() => {
+    const p = last?.stats.tattoo?.pigments;
+    if (!p || !('inks' in p)) return;
+    const ids = p.inks.map((k) => k.id).join();
+    untrack(() => { if (inkSet && inkSet !== ids && vs.tattoo.pigments.focus >= 0) vs.tattoo.pigments.focus = -1; });
+    inkSet = ids;
+  });
   // Explanation sheet opened by an «i» next to a control.
   let hint: string | null = $state(null);
   // First run: the language is asked before anything else. Nothing is reset by changing it.
@@ -1031,6 +1066,7 @@
   }
 
   onMount(() => {
+    void loadArtCat();
     // Leaving the app: save, then back up without waiting for the quiet moment.
     const onHide = () => { if (document.visibilityState === 'hidden') { saveNow(); void writes.then(() => viewMirror.flush()); } };
     document.addEventListener('visibilitychange', onHide);
@@ -1276,6 +1312,11 @@
     section = v;
     drawingInTattoo = false;
     setView(v === 'palette' ? 'original' : v);
+    if (v === 'palette' && opened) {
+      // The paint choice must be in view on arrival, also after the panel was closed.
+      if (panel === 'min') panel = 'half';
+      if (!palette && !busy) void runPalette();
+    }
   }
 
   function compat() {
@@ -1791,8 +1832,10 @@
       <nav class="strip" aria-label={t('tabs.label')}>
         {#each strip as v}
           <button data-section={v} class:on={section === v} aria-current={section === v ? 'page' : undefined} onclick={() => goSection(v)}>
-            {#if v !== 'palette' && thumbs2[v]}<canvas use:drawThumb={thumbs2[v]} aria-hidden="true"></canvas>{/if}
-            {t(tabKey(v))}
+            {#if v === 'palette'}
+              <span class="palthumb" data-testid="palette-thumb" aria-hidden="true">{#each palette?.dominant ?? [] as sw}<i style="background: {sw.hex}"></i>{:else}{#each ['#c9573f', '#e2a93b', '#5e8c61', '#3f6f9e', '#6d4c7d'] as c}<i style="background: {c}"></i>{/each}{/each}</span>
+            {:else if thumbs2[v]}<canvas use:drawThumb={thumbs2[v]} aria-hidden="true"></canvas>{/if}
+            {t(tabKey(v))}{#if v === 'palette'}<small>{t('art.matchTitle')}</small>{/if}
           </button>
         {/each}
       </nav>
@@ -1868,13 +1911,111 @@
     {#if editMsg || editList}<p class="muted">{editMsg || t('edit.applied', { list: editList })} {@render i('edit')}</p>{/if}
     {#if fullInfo}<p class="muted">{fullInfo}</p>{/if}
 
+  {#if section === 'palette' && opened}
+  <section class="card controls">
+    <h2>{t('art.matchTitle')} {@render i('artPaints')}</h2>
+    <p class="muted">{t('art.steps')}</p>
+    <div class="row">
+      <div class="seg" role="group" aria-label={t('art.paints')} data-testid="art-types">
+        <button class:active={!artSet.type} aria-pressed={!artSet.type} onclick={() => chooseArtType('')}>{t('art.none')}</button>
+        {#each ART_TYPES as [v, key]}<button data-type={v} class:active={artSet.type === v} aria-pressed={artSet.type === v} onclick={() => chooseArtType(v)}>{t(key)}</button>{/each}
+      </div>
+    </div>
+    {#if artErr}<p class="error">{artErr}</p>{/if}
+    {#if artSet.type && !artCat && !artErr}<p class="muted">{t('art.loading')}</p>{/if}
+    <div bind:this={artResult}></div>
+    {#if artOn}
+      <div class="row">
+        <div class="seg scroll" role="group" aria-label={t('pig.brand')} data-testid="art-brands">
+          <button class:active={!artSet.brand} aria-pressed={!artSet.brand} onclick={() => (artSet.brand = '')}>{t('common.allBrands')}</button>
+          {#each artBrands as b}<button class:active={artSet.brand === b} aria-pressed={artSet.brand === b} onclick={() => (artSet.brand = b)}>{b}</button>{/each}
+        </div>
+      </div>
+    {/if}
+    {#if palette}
+      <div class="seg">
+        {#each KINDS as [k, label]}<button class:active={pkind === k} onclick={() => (pkind = k)}>{label} · {palette[k].length}</button>{/each}
+      </div>
+      {#if artOn && swatches.length}
+        <p class="muted">{t('art.nearestHint')}</p>
+        {#each swatches as s, i}
+          {@const m = nearestPaints(artCat!, artSet, s.lab, 1)[0]}
+          {#if m}{@render paintRow(m.paint, m.dE, `${i + 1}`, s.hex)}{/if}
+        {/each}
+      {/if}
+      <div class="swatches">
+        {#each swatches as s, i}
+          <button style="background: {s.hex}; color: {s.lab[0] > 55 ? '#000' : '#fff'}" onclick={() => selectSwatch(s, `${pkind} ${i + 1}`)} aria-label={`${pkind} ${i + 1}: ${s.hex}`}>
+            {i + 1}<small>{pkind === 'range' ? `L* ${Math.round(s.lab[0])}` : `${num(s.share * 100)}%`}</small>
+          </button>
+        {/each}
+      </div>
+      {#if !swatches.length}<p class="muted">{t('pal.noAccents')}</p>{/if}
+      <p class="muted">{t('pal.timing', { ms: palette.totalMs })}</p>
+    {/if}
+    {#if artOn}
+      {#if ['oil', 'acrylic', 'watercolor', 'water-mixable-oil'].includes(artSet.type)}
+        <div class="row">
+          <span>{t('art.compare')} {@render i('artTint')}</span>
+          <div class="seg">
+            <button class:active={!artSet.tint} onclick={() => (artSet.tint = false)}>{artSet.type === 'watercolor' ? t('art.fullWash') : t('art.masstone')}</button>
+            <button class:active={artSet.tint} onclick={() => (artSet.tint = true)}>{artSet.type === 'watercolor' ? t('art.glaze') : t('art.tint')}</button>
+          </div>
+        </div>
+      {/if}
+      {#if mixable}
+        <div class="row">
+          <span>{t('mine.title')} {@render i('mine')}</span>
+          <b>{mineIds.length ? t('mine.count', { n: mineIds.length, max: MAX_MINE }) : '—'}</b>
+          <button onclick={() => (mineEdit = !mineEdit)}>{mineEdit ? t('mine.done') : t('mine.edit')}</button>
+        </div>
+        {#if minePaints.length}
+          <div class="minedots">{#each minePaints as p}<span class="dot" style="background: {p.hex}" title={p.name}></span>{/each}</div>
+        {:else}
+          <p class="muted">{t('mine.empty')}</p>
+        {/if}
+        {#if mineEdit}
+          <div class="row">
+            <span>{t('mine.presets')}</span>
+            <div class="seg">
+              {#each Object.keys(PRESETS) as id}<button onclick={() => setMine(palettePreset(artCat!, artSet, id).map((p) => p.id))}>{t(`preset.${id}` as Key)}</button>{/each}
+              <button onclick={() => setMine([])}>{t('mine.clear')}</button>
+            </div>
+          </div>
+          <input class="minesearch" type="search" placeholder={t('mine.search')} bind:value={mineQuery} />
+          <div class="minelist">
+            {#each mineFound.slice(0, MINE_LIST) as p (p.id)}
+              {@const on = mineIds.includes(p.id)}
+              <label class="check">
+                <input type="checkbox" checked={on} disabled={!on && mineIds.length >= MAX_MINE}
+                  onchange={() => setMine(on ? mineIds.filter((x) => x !== p.id) : [...mineIds, p.id])} />
+                <span class="dot" style="background: {p.hex}"></span>
+                <span>{p.name} <span class="muted">· {p.line}{p.pigmentKey ? ` · ${p.pigmentKey}` : ''}{artSet.brand ? '' : ` · ${p.brand}`}</span></span>
+              </label>
+            {/each}
+          </div>
+          {#if mineFound.length > MINE_LIST}<p class="muted">{t('mine.more', { n: MINE_LIST })}</p>{/if}
+        {/if}
+      {/if}
+    {/if}
+    <p class="muted">{t('pal.hint')}</p>
+    <label class="row"><span>Dominant {@render i('pal.dominant')}</span> <b>{pparams.dominant}</b><input type="range" min="3" max="12" bind:value={pparams.dominant} /></label>
+    <label class="row"><span>Range {@render i('pal.range')}</span> <b>{pparams.range}</b><input type="range" min="3" max="12" bind:value={pparams.range} /></label>
+    <label class="row"><span>Accents {@render i('pal.accents')}</span> <b>{pparams.accents}</b><input type="range" min="0" max="12" bind:value={pparams.accents} /></label>
+    <label class="row"><span>{t('pal.merge')} {@render i('pal.merge')}</span> <b>{pparams.mergeDE}</b><input type="range" min="0" max="20" bind:value={pparams.mergeDE} /></label>
+    <div class="row">
+      <button class="primary" onclick={runPalette} disabled={!opened || !!busy}>{t('pal.extract')}</button>
+      {#if palette}<button onclick={exportCsv}>CSV</button>{/if}
+      <label class="check"><input type="checkbox" bind:checked={showMarkers} /> {t('pal.markers')} {@render i('pal.markers')}</label>
+    </div>
+  </section>
+  {/if}
+
   <section class="card controls">
     {#if !opened}
       <p class="muted">{t('controls.openFirst')}</p>
     {:else if section === 'original'}
       <p class="muted">{t('orig.hint')}</p>
-    {:else if section === 'palette'}
-      <p class="muted">{t('pal.hint')}</p>
     {/if}
     {#if opened}
     {#if vs.view === 'values'}
@@ -2161,9 +2302,22 @@
         <div class="pairs">
           {#each pr.inks as k, j}
             <div class="inkline">
-              <button class="inkrow" class:on={vs.tattoo.pigments.focus === j} onclick={() => focusPigment(j)}><span class="dot" style="background: {k.hex}"></span><span>{k.name} <span class="muted">· {k.line} · {Math.round(k.share * 100)}%{k.conf === 'm' ? '' : ` · ${t('pig.fromBottle')}`}{vs.tattoo.pigments.include.includes(k.id) ? ` · ${t('pig.yourChoice')}` : ''}</span></span></button>
+              <button class="inkrow" class:on={vs.tattoo.pigments.focus === j} aria-pressed={vs.tattoo.pigments.focus === j} onclick={() => focusPigment(j)}><span class="dot" style="background: {k.hex}"></span><span>{k.name} <span class="muted">· {k.line} · {k.mixed ? t('pig.pureMix', { pure: inkPct(k.pure), mix: inkPct(k.mixed) }) : inkPct(k.pure)}{k.conf === 'm' ? '' : ` · ${t('pig.fromBottle')}`}{vs.tattoo.pigments.include.includes(k.id) ? ` · ${t('pig.yourChoice')}` : ''}</span></span></button>
               <button class="alt" class:active={altFor === k.id} onclick={() => (altFor = altFor === k.id ? null : k.id)} aria-label={t('pig.alternatives')} title={t('pig.alternatives')}>⇄</button>
             </div>
+            {#if vs.tattoo.pigments.focus === j && k.mixes.length}
+              {@const mix = !!vs.tattoo.pigments.focusMix}
+              <div class="alts inkmix">
+                <div class="seg">
+                  <button class:active={!mix} aria-pressed={!mix} onclick={() => (vs.tattoo.pigments.focusMix = false)}>{t('pig.onlyPure')}</button>
+                  <button class:active={mix} aria-pressed={mix} onclick={() => (vs.tattoo.pigments.focusMix = true)}>{t('pig.withMixes')}</button>
+                </div>
+                <p class="muted">{mix ? t('pig.mixShown') : k.pure ? t('pig.pureShown') : t('pig.pureNone')}</p>
+                {#each k.mixes as x}
+                  <div class="inkrow mixrow"><span class="shades" role="img" aria-label={t('pig.mixColours', { list: x.shades.join(', ') })}>{#each x.shades as c}<span class="dot" style="background: {c}"></span>{/each}</span><span>+ {pr.inks[x.with]?.name} <span class="muted">· {t('pig.ofDesign', { p: inkPct(x.share) })}</span></span></div>
+                {/each}
+              </div>
+            {/if}
             {#if altFor === k.id}
               {@const alt = alternatives(k.id)}
               <div class="alts">
@@ -2183,7 +2337,7 @@
               {#each vs.tattoo.pigments.include as id}<button class="chip" onclick={() => (vs.tattoo.pigments.include = vs.tattoo.pigments.include.filter((x) => x !== id))}>{t('pig.chipOwn', { name: inkById(id)?.name ?? id })} ✕</button>{/each}
             </div>
           {/if}
-          <button class="inkrow" class:on={vs.tattoo.pigments.focus === -2} onclick={() => focusPigment(-2)}><span class="dot" style="background: {vs.tattoo.skin.use ? `rgb(${skinRgb(vs.tattoo.skin).join(',')})` : '#F5F3EF'}"></span><span>{t('pig.bareSkin')} <span class="muted">· {Math.round(pr.skinShare * 100)}%</span></span></button>
+          <button class="inkrow" class:on={vs.tattoo.pigments.focus === -2} aria-pressed={vs.tattoo.pigments.focus === -2} onclick={() => focusPigment(-2)}><span class="dot" style="background: {vs.tattoo.skin.use ? `rgb(${skinRgb(vs.tattoo.skin).join(',')})` : '#F5F3EF'}"></span><span>{t('pig.bareSkin')} <span class="muted">· {Math.round(pr.skinShare * 100)}%</span></span></button>
         </div>
         {#if pr.misses.length}
           <p class="muted">{t('pig.missesTitle', { de: vs.tattoo.pigments.farDE })}</p>
@@ -2196,8 +2350,8 @@
       {:else if ts.pigments && 'tones' in ts.pigments}
         {@const pr = ts.pigments}
         <div class="levels">
-          {#each pr.tones as L, k}<button class:on={vs.tattoo.pigments.focus === k} onclick={() => focusPigment(k)} style="background: rgb({labToSrgb(L, 0, 0).join(',')}); color: {L > 55 ? '#000' : '#fff'}">{Math.round(pr.shares[k] * 100)}%</button>{/each}
-          <button class:on={vs.tattoo.pigments.focus === -2} onclick={() => focusPigment(-2)} style="background: #fff; color: #000">{t('pig.skinShort')} {Math.round(pr.skinShare * 100)}%</button>
+          {#each pr.tones as L, k}<button class:on={vs.tattoo.pigments.focus === k} aria-pressed={vs.tattoo.pigments.focus === k} onclick={() => focusPigment(k)} style="background: rgb({labToSrgb(L, 0, 0).join(',')}); color: {L > 55 ? '#000' : '#fff'}">{Math.round(pr.shares[k] * 100)}%</button>{/each}
+          <button class:on={vs.tattoo.pigments.focus === -2} aria-pressed={vs.tattoo.pigments.focus === -2} onclick={() => focusPigment(-2)} style="background: #fff; color: #000">{t('pig.skinShort')} {Math.round(pr.skinShare * 100)}%</button>
         </div>
         <p class="muted">{t('pig.bgHint')}</p>
         <p class="muted">{t('pig.bareSkin')} {Math.round(pr.skinShare * 100)}% · {ts.ms} {t('unit.ms')}</p>
@@ -2288,100 +2442,6 @@
     </details>
   </section>
 
-  {#if section === 'palette'}
-  <section class="card controls">
-    <h2>{t('tab.palette')}</h2>
-    <label class="row"><span>{t('art.paints')} {@render i('artPaints')}</span>
-      <select value={artSet.type} onchange={(e) => chooseArtType((e.currentTarget as HTMLSelectElement).value)}>
-        <option value="">{t('art.none')}</option>
-        {#each ART_TYPES as [v, key]}<option value={v}>{t(key)}</option>{/each}
-      </select>
-    </label>
-    {#if artErr}<p class="error">{artErr}</p>{/if}
-    {#if artSet.type && !artCat && !artErr}<p class="muted">{t('art.loading')}</p>{/if}
-    {#if artOn}
-      <label class="row"><span>{t('pig.brand')}</span>
-        <select bind:value={artSet.brand}>
-          <option value="">{t('common.allBrands')}</option>
-          {#each artBrands as b}<option value={b}>{b}</option>{/each}
-        </select>
-      </label>
-      {#if ['oil', 'acrylic', 'watercolor', 'water-mixable-oil'].includes(artSet.type)}
-        <div class="row">
-          <span>{t('art.compare')} {@render i('artTint')}</span>
-          <div class="seg">
-            <button class:active={!artSet.tint} onclick={() => (artSet.tint = false)}>{artSet.type === 'watercolor' ? t('art.fullWash') : t('art.masstone')}</button>
-            <button class:active={artSet.tint} onclick={() => (artSet.tint = true)}>{artSet.type === 'watercolor' ? t('art.glaze') : t('art.tint')}</button>
-          </div>
-        </div>
-      {/if}
-      {#if mixable}
-        <div class="row">
-          <span>{t('mine.title')} {@render i('mine')}</span>
-          <b>{mineIds.length ? t('mine.count', { n: mineIds.length, max: MAX_MINE }) : '—'}</b>
-          <button onclick={() => (mineEdit = !mineEdit)}>{mineEdit ? t('mine.done') : t('mine.edit')}</button>
-        </div>
-        {#if minePaints.length}
-          <div class="minedots">{#each minePaints as p}<span class="dot" style="background: {p.hex}" title={p.name}></span>{/each}</div>
-        {:else}
-          <p class="muted">{t('mine.empty')}</p>
-        {/if}
-        {#if mineEdit}
-          <div class="row">
-            <span>{t('mine.presets')}</span>
-            <div class="seg">
-              {#each Object.keys(PRESETS) as id}<button onclick={() => setMine(palettePreset(artCat!, artSet, id).map((p) => p.id))}>{t(`preset.${id}` as Key)}</button>{/each}
-              <button onclick={() => setMine([])}>{t('mine.clear')}</button>
-            </div>
-          </div>
-          <input class="minesearch" type="search" placeholder={t('mine.search')} bind:value={mineQuery} />
-          <div class="minelist">
-            {#each mineFound.slice(0, MINE_LIST) as p (p.id)}
-              {@const on = mineIds.includes(p.id)}
-              <label class="check">
-                <input type="checkbox" checked={on} disabled={!on && mineIds.length >= MAX_MINE}
-                  onchange={() => setMine(on ? mineIds.filter((x) => x !== p.id) : [...mineIds, p.id])} />
-                <span class="dot" style="background: {p.hex}"></span>
-                <span>{p.name} <span class="muted">· {p.line}{p.pigmentKey ? ` · ${p.pigmentKey}` : ''}{artSet.brand ? '' : ` · ${p.brand}`}</span></span>
-              </label>
-            {/each}
-          </div>
-          {#if mineFound.length > MINE_LIST}<p class="muted">{t('mine.more', { n: MINE_LIST })}</p>{/if}
-        {/if}
-      {/if}
-    {/if}
-    <label class="row"><span>Dominant {@render i('pal.dominant')}</span> <b>{pparams.dominant}</b><input type="range" min="3" max="12" bind:value={pparams.dominant} /></label>
-    <label class="row"><span>Range {@render i('pal.range')}</span> <b>{pparams.range}</b><input type="range" min="3" max="12" bind:value={pparams.range} /></label>
-    <label class="row"><span>Accents {@render i('pal.accents')}</span> <b>{pparams.accents}</b><input type="range" min="0" max="12" bind:value={pparams.accents} /></label>
-    <label class="row"><span>{t('pal.merge')} {@render i('pal.merge')}</span> <b>{pparams.mergeDE}</b><input type="range" min="0" max="20" bind:value={pparams.mergeDE} /></label>
-    <div class="row">
-      <button class="primary" onclick={runPalette} disabled={!opened || !!busy}>{t('pal.extract')}</button>
-      {#if palette}<button onclick={exportCsv}>CSV</button>{/if}
-      <label class="check"><input type="checkbox" bind:checked={showMarkers} /> {t('pal.markers')} {@render i('pal.markers')}</label>
-    </div>
-    {#if palette}
-      <div class="seg">
-        {#each KINDS as [k, label]}<button class:active={pkind === k} onclick={() => (pkind = k)}>{label} · {palette[k].length}</button>{/each}
-      </div>
-      <div class="swatches">
-        {#each swatches as s, i}
-          <button style="background: {s.hex}; color: {s.lab[0] > 55 ? '#000' : '#fff'}" onclick={() => selectSwatch(s, `${pkind} ${i + 1}`)} aria-label={`${pkind} ${i + 1}: ${s.hex}`}>
-            {i + 1}<small>{pkind === 'range' ? `L* ${Math.round(s.lab[0])}` : `${num(s.share * 100)}%`}</small>
-          </button>
-        {/each}
-      </div>
-      {#if artOn && swatches.length}
-        <p class="muted">{t('art.nearestHint')}</p>
-        {#each swatches as s, i}
-          {@const m = nearestPaints(artCat!, artSet, s.lab, 1)[0]}
-          {#if m}{@render paintRow(m.paint, m.dE, `${i + 1}`, s.hex)}{/if}
-        {/each}
-      {/if}
-      {#if !swatches.length}<p class="muted">{t('pal.noAccents')}</p>{/if}
-      <p class="muted">{t('pal.timing', { ms: palette.totalMs })}</p>
-    {/if}
-  </section>
-  {/if}
 
   {#if current && tool === 'pipette'}
     {@const c = current.info}
@@ -2973,6 +3033,8 @@
   .codes button { text-align: left; font-size: 12px; font-family: ui-monospace, Menlo, monospace; }
   .codes span { display: block; color: var(--muted); font-family: -apple-system, sans-serif; font-size: 11px; }
   .seg button { padding: 6px 8px; }
+  .seg.scroll { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .seg.scroll button { flex: none; white-space: nowrap; }
   .active { background: var(--fg); color: var(--bg); border-color: var(--fg); }
   .controls .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
   .controls .row > span:first-child:not(.dot) { min-width: 92px; color: var(--muted); font-size: 14px; }
@@ -2981,6 +3043,9 @@
   .controls input[type='range'] { flex: 1; min-width: 160px; }
   .inkline { display: flex; gap: 6px; align-items: stretch; }
   .inkline .inkrow { flex: 1; }
+  .inkmix .muted { margin: 6px 0; }
+  .shades { display: flex; flex: none; }
+  .shades .dot + .dot { margin-left: -8px; }
   .alt { margin: 4px 0; padding: 0 12px; font-size: 16px; }
   .alts { margin: 0 0 8px 16px; padding-left: 8px; border-left: 2px solid var(--line); }
   .inkrow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin: 4px 0; padding: 6px 8px; font-size: 13px; }
@@ -3096,7 +3161,10 @@
   .wipe span { position: relative; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #000; display: grid; place-items: center; box-shadow: 0 0 4px #000; }
   .strip { grid-area: strip; display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--card); scrollbar-width: none; }
   .strip button { flex: none; min-width: 76px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 6px; font-size: 13px; border-color: transparent; background: transparent; color: var(--muted); }
+  .strip small { font-size: 11px; line-height: 1.15; max-width: 110px; text-align: center; }
   .strip canvas { width: 72px; height: 50px; object-fit: cover; border-radius: 6px; }
+  .palthumb { display: flex; width: 72px; height: 50px; border-radius: 6px; overflow: hidden; }
+  .palthumb i { flex: 1; }
   .strip button.on { color: var(--fg); font-weight: 600; border-color: var(--accent); }
   .panel { grid-area: panel; display: flex; flex-direction: column; min-height: 0; background: var(--card); border-top: 1px solid var(--line); }
   .grab { display: flex; align-items: center; gap: 10px; width: 100%; border: none; border-radius: 0; background: transparent; padding: 0 14px; text-align: left; touch-action: none; }
@@ -3150,6 +3218,6 @@
   }
   @media (orientation: landscape) and (min-width: 700px) and (max-height: 520px) {
     .modes button { padding: 2px 0; }
-    .strip canvas { height: 32px; }
+    .strip canvas, .palthumb { height: 32px; }
   }
 </style>

@@ -187,10 +187,37 @@ describe('pigments', () => {
     const mix = pigmentMap(img.data, img.w, img.h, p, PHOTO_SHIFT);
     expect(mix.meanDE).toBeLessThan(flat.meanDE * 0.75);
     expect(mix.index2).toBeDefined();
-    // Focus on an ink also keeps the pixels where it is the second ink of the mix.
-    const j = mix.index2!.findIndex((k) => k >= 0), k = mix.index2![j];
-    const f = focusOn(mix.rgba, mix.index, k, mix.index2);
-    expect([...f.subarray(j * 4, j * 4 + 3)]).toEqual([...mix.rgba.subarray(j * 4, j * 4 + 3)]);
+    // Focus on a blended ink: alone by default, its mixes only when asked (owner's phone check 2026-12-25).
+    const at = (f: Uint8ClampedArray, i: number) => [...f.subarray(i * 4, i * 4 + 3)];
+    mix.inks.forEach((ink, k) => {
+      const own = focusOn(mix.rgba, mix.index, k, mix.index2), all = focusOn(mix.rgba, mix.index, k, mix.index2, true);
+      let pure = 0, part = 0;
+      for (let i = 0; i < mix.index.length; i++) {
+        const a = mix.index[i], b = mix.index2![i];
+        if (a === k && b < 0) pure++;
+        else if (a === k || b === k) {
+          part++;
+          expect(at(all, i)).toEqual(at(mix.rgba, i));
+          if (ink.pure > 0.002) expect(own[i * 4]).toBeGreaterThanOrEqual(190);
+        }
+      }
+      expect(Math.abs(pure / mix.index.length - ink.pure)).toBeLessThan(0.002);
+      expect(Math.abs(part / mix.index.length - ink.mixed)).toBeLessThan(0.01);
+      if (!pure) expect(own).toEqual(mix.rgba);
+    });
+  });
+
+  it('blend: a region under 0.05 % still counts as used, as the focus shows it', () => {
+    const two = INKS.filter((i) => i.brand === 'Radiant Colors' && i.conf === 'm' && i.family !== 'black' && i.family !== 'white');
+    const rgb = (h: string) => { const v = parseInt(h.slice(1), 16); return [v >> 16, (v >> 8) & 255, v & 255] as [number, number, number]; };
+    const a = two[0], b = two.find((i) => Math.hypot(i.lab[1] - a.lab[1], i.lab[2] - a.lab[2]) > 60)!;
+    const w = 200, h = 100, px = paint(w, h, (x, y) => rgb(y === 0 && x < 4 ? b.hex : a.hex));
+    const r = pigmentMap(px, w, h, { ...DEFAULT_PIGMENTS, maxInks: 2, include: [a.id, b.id] });
+    const k = r.inks.findIndex((i) => i.id === b.id), ink = r.inks[k];
+    expect(ink.pure + ink.mixed).toBeGreaterThan(0);
+    expect(ink.pure + ink.mixed).toBeLessThan(0.0005);
+    expect(focusOn(r.rgba, r.index, k, r.index2, true)[0]).toBe(r.rgba[0]);
+    expect(focusOn(r.rgba, r.index, k, r.index2, true)[(w * 50) * 4]).toBeGreaterThanOrEqual(190);
   });
 
   it('blend: a diluted ink on white is found as that ink, paper stays skin', () => {

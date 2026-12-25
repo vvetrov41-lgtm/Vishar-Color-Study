@@ -36,13 +36,14 @@ try {
     await page.waitForTimeout(60);
   };
   /** Two fingers from `from` px apart to `to` px apart, left down. */
+  // The first 8 px of a pinch are a dead zone: start that much short of «from».
+  const at2 = (d) => touch('touchMove', [cx - d / 2, 1], [cx + d / 2, 2]);
   const spread = async (from, to) => {
-    await touch('touchStart', [cx - from / 2, 1]);
-    await touch('touchStart', [cx - from / 2, 1], [cx + from / 2, 2]);
-    for (let k = 1; k <= 8; k++) {
-      const d = from + ((to - from) * k) / 8;
-      await touch('touchMove', [cx - d / 2, 1], [cx + d / 2, 2]);
-    }
+    const lead = 8 * Math.sign(to - from), begin = from - lead;
+    await touch('touchStart', [cx - begin / 2, 1]);
+    await touch('touchStart', [cx - begin / 2, 1], [cx + begin / 2, 2]);
+    await at2(from);
+    for (let k = 1; k <= 8; k++) await at2(from + ((to - from) * k) / 8);
   };
   const sheetAt = () => page.locator('.print-stage .sheet rect.edge').first().evaluate((r) => `${r.getAttribute('x')},${r.getAttribute('y')}`);
   const badge = page.locator('.print-stage .sizing');
@@ -66,6 +67,49 @@ try {
   await touch('touchCancel');
   await page.waitForTimeout(400);
   check(await width() === set && await badge.count() === 0, 'a cancelled gesture puts the width back');
+
+  // Fingers turn back without lifting: the width follows the new direction at once.
+  await spread(100, 200);
+  const top = await width();
+  await at2(180);
+  const back = await width();
+  await at2(130);
+  const lower = await width();
+  await at2(160);
+  check(back < top && lower < back && await width() > lower, `turning back follows at once ${set} → ${top} → ${back} → ${lower} → ${await width()} cm`);
+  await touch('touchCancel');
+  await page.waitForTimeout(400);
+
+  // A third finger comes, moves and goes: the pinch of the first two carries on.
+  await spread(100, 200);
+  const two = await width(), pair = [[cx - 100, 1], [cx + 100, 2]];
+  await touch('touchStart', ...pair, [cx, 3]);
+  await touch('touchMove', ...pair, [cx + 80, 3]);
+  await touch('touchEnd', [cx + 80, 3]);
+  check(await width() === two && await badge.count() === 1, `a third finger changes nothing (${await width()} cm)`);
+  await at2(150);
+  const carried = await width();
+  await touch('touchEnd');
+  await page.waitForTimeout(400);
+  check(carried < two && await width() === carried && await badge.count() === 0, `the two fingers go on resizing afterwards (${two} → ${carried} cm)`);
+  await input.fill(String(set));
+  await input.press('Enter');
+  await page.waitForTimeout(400);
+
+  // A lift that never arrives must not leave a ghost finger behind.
+  await page.evaluate(() => {
+    window.__eat = (e) => e.stopPropagation();
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) window.addEventListener(t, window.__eat, true);
+  });
+  await touch('touchStart', [cx - 60, 1]);
+  await touch('touchEnd');
+  await page.evaluate(() => { for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) window.removeEventListener(t, window.__eat, true); });
+  await touch('touchStart', [cx + 20, 3]);
+  for (let k = 1; k <= 5; k++) await touch('touchMove', [cx + 20 + k * 14, 3]);
+  const ghost = await page.locator('.print-stage .sizing').count();
+  await touch('touchEnd');
+  await page.waitForTimeout(400);
+  check(ghost === 0 && await width() === set, `after a lost lift one finger does not resize (${await width()} cm)`);
 
   // One finger of the two lifts: the other one, still down and moving, does nothing.
   await spread(120, 120);
@@ -138,6 +182,12 @@ try {
 
   await huge();
   const held = { mounted: await s.count(), sheets: await count(), cm: await cm() };
+  // Still down past the limit: the first step inwards already makes it smaller.
+  await fingers('touchMove', [x - 140, 1], [x + 140, 2]);
+  const turned = await cm();
+  check(turned < held.cm, `past the limit, turning back shrinks at once (${held.cm} → ${turned} cm)`);
+  await fingers('touchMove', [x - 170, 1], [x + 170, 2]);
+  held.cm = await cm();
   check(held.mounted === 1 && held.sheets > 0 && held.sheets <= 200 && held.cm > first && held.cm < 170,
     `past the limit the picture stays with the last width that fits ${JSON.stringify(held)}`);
   if (held.mounted) {

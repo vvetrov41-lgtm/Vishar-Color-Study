@@ -61,6 +61,8 @@ export interface PigmentParams {
   source: 'photo' | 'patches';
   /** Pigment (colour) or tone (B&G) to show on the image, −1 = all, −2 = skin. */
   focus: number;
+  /** Blend: the focused ink also shows where it is one half of a mix (off: only where it is alone). */
+  focusMix?: boolean;
   /** Brand name; '' = every brand. */
   brand: string;
   /** Pigments the design may use, besides untouched skin. */
@@ -78,14 +80,27 @@ export interface PigmentParams {
   tonesL: number[];
 }
 
-export const DEFAULT_PIGMENTS: PigmentParams = { mode: 'color', blend: true, source: 'photo', focus: -1, brand: INK_BRANDS[0] ?? '', maxInks: 4, details: 3, farDE: 10, excluded: [], include: [], series: -1, tonesL: [75, 55, 35, 12] };
+export const DEFAULT_PIGMENTS: PigmentParams = { mode: 'color', blend: true, source: 'photo', focus: -1, focusMix: false, brand: INK_BRANDS[0] ?? '', maxInks: 4, details: 3, farDE: 10, excluded: [], include: [], series: -1, tonesL: [75, 55, 35, 12] };
 
 /** Evenly spaced tones for n dilutions, light to dark, the last one black. */
 export const evenTones = (n: number): number[] => Array.from({ length: n }, (_, i) => Math.round(80 - (i * (80 - 12)) / Math.max(1, n - 1)));
 
 export const pigmentSimplify = (p: PigmentParams): SimplifyParams => ({ mode: 'clustering', details: p.details, paletteLimit: 0, keepDark: true, darkDelta: 18 });
 
-export interface UsedInk { id: string; name: string; line: string; hex: string; conf: Confidence; share: number }
+/** Blend: the areas where an ink is mixed with one other ink, with real result colours, light to dark. */
+export interface InkMixArea { with: number; share: number; shades: string[] }
+export interface UsedInk {
+  id: string; name: string; line: string; hex: string; conf: Confidence;
+  /** Share of the design where this ink gives most of the colour (the list is ordered by it). */
+  share: number;
+  /**
+   * Area where no other ink is mixed in, and area where one is (flat mode: all pure). Not
+   * rounded, like the pair areas: a few pixels must not read as «never», they still light up.
+   */
+  pure: number;
+  mixed: number;
+  mixes: InkMixArea[];
+}
 export interface MissColor { hex: string; share: number; nearest: string; nearestHex: string; nearestDE: number; usedDE: number }
 
 export interface PigmentResult {
@@ -325,7 +340,34 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     }
   }
   misses.sort((a, b) => b.share - a.share);
-  const inks = order.map((j) => { const c = cand[chosen[j]]; return { id: c.id, name: c.name, line: c.line, hex: c.hex, conf: c.conf, share: round3(used[j] / n) }; });
+  // Per ink: how much of the design is this ink alone, and which mixes it is part of.
+  const pure = chosen.map(() => 0), pairs = new Map<number, number[]>(), m = chosen.length;
+  for (let k = 0; k < K; k++) {
+    if (asg[k] < 0) continue;
+    const a = rank[asg[k]], b = asg2[k] < 0 ? -1 : rank[asg2[k]];
+    if (b < 0) { pure[a] += area[k]; continue; }
+    const key = Math.min(a, b) * m + Math.max(a, b), list = pairs.get(key);
+    if (list) list.push(k); else pairs.set(key, [k]);
+  }
+  const mixes: InkMixArea[][] = chosen.map(() => []);
+  for (const [key, list] of pairs) {
+    const total = list.reduce((s, k) => s + area[k], 0);
+    list.sort((x, y) => lab[y][0] - lab[x][0]);
+    // Light, middle and dark of what this pair really gives, by area.
+    const shades = [...new Set([0.15, 0.5, 0.85].map((q) => {
+      let left = q * total, i = 0;
+      while (i < list.length - 1 && left > area[list[i]]) left -= area[list[i++]];
+      return hex(mixRgb[list[i]]);
+    }))];
+    const x = Math.floor(key / m), y = key % m;
+    mixes[x].push({ with: y, share: total / n, shades });
+    mixes[y].push({ with: x, share: total / n, shades });
+  }
+  const inks = order.map((j, r) => {
+    const c = cand[chosen[j]], own = mixes[r].sort((a, b) => b.share - a.share);
+    const inMix = own.reduce((s, x) => s + x.share, 0);
+    return { id: c.id, name: c.name, line: c.line, hex: c.hex, conf: c.conf, share: round3(used[j] / n), pure: pure[r] / n, mixed: inMix, mixes: own };
+  });
   return { rgba: out, index, ...(index2 ? { index2 } : {}), inks, skinShare: round3(skinArea / n), misses: misses.slice(0, 8), meanDE: round1(sumDE / n), ms: Math.round(performance.now() - t0) };
 }
 
@@ -367,15 +409,20 @@ export function greyTones(rgba: ArrayLike<number>, w: number, h: number, tonesL:
 
 /**
  * One pigment or tone on the image: its pixels keep their colour, the rest fades to a pale
- * grey of its own lightness. focus −2 shows the untouched skin.
+ * grey of its own lightness. focus −2 shows the untouched skin. With blend (index2) a pigment
+ * keeps only the pixels where it is alone, or with `mix` every pixel it is part of. A pigment
+ * that is never alone leaves the image as it is, so no foreign colour is shown as its own.
  */
-export function focusOn(rgba: Uint8ClampedArray, index: Int8Array, focus: number, index2?: Int8Array): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(rgba.length), want = focus === -2 ? -1 : focus;
+export function focusOn(rgba: Uint8ClampedArray, index: Int8Array, focus: number, index2?: Int8Array, mix = false): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(rgba.length), want = focus === -2 ? -1 : focus, blended = !!index2 && want >= 0;
+  let shown = 0;
   for (let i = 0, j = 0; i < index.length; i++, j += 4) {
-    if (index[i] === want || (want >= 0 && index2?.[i] === want)) { out[j] = rgba[j]; out[j + 1] = rgba[j + 1]; out[j + 2] = rgba[j + 2]; }
+    const own = blended ? (mix ? index[i] === want || index2[i] === want : index[i] === want && index2[i] < 0) : index[i] === want;
+    if (own) { shown++; out[j] = rgba[j]; out[j + 1] = rgba[j + 1]; out[j + 2] = rgba[j + 2]; }
     else { const y = (rgba[j] * 0.3 + rgba[j + 1] * 0.59 + rgba[j + 2] * 0.11) * 0.25 + 190; out[j] = out[j + 1] = out[j + 2] = y; }
     out[j + 3] = 255;
   }
+  if (blended && !mix && !shown) out.set(rgba);
   return out;
 }
 
