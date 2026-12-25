@@ -287,7 +287,7 @@
     .area { grid-area: area; min-height: 0; }
     .panel { grid-area: panel; max-height: none; min-height: 0; border-top: none; border-left: 1px solid #2c2c30; }
     /* The column is narrow: let the range shrink instead of pushing the value off screen. */
-    .slider { grid-template-columns: minmax(0, 6.5em) minmax(0, 1fr) 4.8em; gap: 6px; }
+    .slider { grid-template-columns: minmax(0, 7.8em) minmax(0, 1fr) 4.8em; gap: 6px; font-size: 13px; }
     .slider span { overflow-wrap: anywhere; }
     .slider input { min-width: 0; }
     .seg.tabs button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; font-size: 13px; }
