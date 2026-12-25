@@ -329,7 +329,7 @@
     else if (COLOR.includes(section)) lastColor = section;
   });
   function goMode(m: Mode | 'edit') {
-    if (m === 'edit') { hint = null; editing = true; return; }
+    if (m === 'edit') { if (!working) { hint = null; editing = true; } return; }
     printing = m === 'print';
     hint = null;
     setWipe(null);
@@ -434,6 +434,20 @@
   // taken into work already has them baked in, so its own edits start empty.
   let editing = $state(false);
   let editMsg = $state('');
+  // A running print export reads the photo from the engine: nothing may replace it until it ends.
+  // Counted here, not in Print: the export outlives that screen when you switch tabs.
+  let exporting = $state(0);
+  const working = $derived(!!busy || exporting > 0);
+  function lockPrint() {
+    exporting++;
+    let held = true;
+    return () => { if (held) { held = false; exporting--; } };
+  }
+  /** After the editor closes, the focus goes back to its tab, unless you have moved on. */
+  async function focusEditorTab() {
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('.modes [data-mode=edit]')?.focus({ preventScroll: true });
+  }
   const topEdits = $derived(chain[chain.length - 1]?.edits ?? NO_EDITS);
   const editList = $derived(editSummary(chain[chain.length - 1]?.edits).map((k) => t(`edit.sum.${k}` as Key)).join(', '));
 
@@ -763,7 +777,7 @@
     histTimer = setTimeout(() => untrack(record), 400);
   });
   async function travel(redo = false) {
-    if (travelling || busy) return;
+    if (travelling || working) return;
     record();
     const to = redo ? history.redo() : history.undo();
     flags();
@@ -1169,6 +1183,8 @@
 
   /** Work that exists only in the draft is not replaced without asking. */
   async function mayReplace(): Promise<boolean> {
+    // A photo picked while a print export is still finishing waits for it.
+    while (exporting) await new Promise((r) => setTimeout(r, 100));
     if (project || !hasWork()) return true;
     const a = await question({ text: t('ask.replace'), ok: t('ask.saveOpen'), alt: t('ask.discard') });
     if (a === 'cancel') return false;
@@ -1679,8 +1695,8 @@
       <h1 class="vh">Vishar Color Study</h1>
     </div>
     {#if opened}
-      <button class="icon" onclick={() => travel()} disabled={!histFlags.undo || !!busy} aria-label={t('top.undo')} title={t('top.undo')}>↶</button>
-      <button class="icon" onclick={() => travel(true)} disabled={!histFlags.redo || !!busy} aria-label={t('top.redo')} title={t('top.redo')}>↷</button>
+      <button class="icon" onclick={() => travel()} disabled={!histFlags.undo || working} aria-label={t('top.undo')} title={t('top.undo')}>↶</button>
+      <button class="icon" onclick={() => travel(true)} disabled={!histFlags.redo || working} aria-label={t('top.redo')} title={t('top.redo')}>↷</button>
     {/if}
     <button class="icon wide" onclick={() => { shelf = true; void refreshProjects(); }}>{t('proj.title')}</button>
     <button class="icon" onclick={() => (help = true)} aria-label={t('intro.open')} title={t('intro.open')}>?</button>
@@ -1762,7 +1778,7 @@
   </div>
 
   {#if opened && printing}
-    <Print preview={printPreview} full={printFull} widthCm={vs.tattoo.widthCm} onwidth={(cm) => (vs.tattoo.widthCm = cm)} edits={topEdits}
+    <Print lock={lockPrint} locked={working || editing} preview={printPreview} full={printFull} widthCm={vs.tattoo.widthCm} onwidth={(cm) => (vs.tattoo.widthCm = cm)} edits={topEdits}
       sourceW={opened.info.width} sourceH={opened.info.height} viewKey={printKey} settings={vs.print} onsettings={(v) => (vs.print = v)} save={saveFile}
       fullWidth={cpuView ? last?.work?.width : undefined}
       tip={tipCard}
@@ -1836,10 +1852,10 @@
 
     <div class="chain" class:low={mode !== 'photo'}>
       <span class="muted">{t('chain.inWork')}: {chain.map((c) => stepLabel(c.label)).join(' → ') || opened.label}</span>
-      {#if section !== 'original' && section !== 'palette'}<button class="primary" onclick={commit} disabled={!!busy}>{t('chain.commit')}</button>{/if}
+      {#if section !== 'original' && section !== 'palette'}<button class="primary" onclick={commit} disabled={working}>{t('chain.commit')}</button>{/if}
       {#if chain.length > 1}
-        <button onclick={() => stepBack()} disabled={!!busy}>{t('chain.back')}</button>
-        <button onclick={() => stepBack(true)} disabled={!!busy}>{t('chain.toOriginal')}</button>
+        <button onclick={() => stepBack()} disabled={working}>{t('chain.back')}</button>
+        <button onclick={() => stepBack(true)} disabled={working}>{t('chain.toOriginal')}</button>
       {/if}
       <button onclick={exportView} disabled={!!busy}>⤓ PNG</button>
       {#if section === 'values'}<button onclick={exportTagged} disabled={!!busy}>⤓ {t('png.tags')}</button>{/if}
@@ -2698,7 +2714,7 @@
   <nav class="modes" aria-label={t('tabs.label')}>
     {#each MODES as [m, key, d]}
       <button data-mode={m} aria-current={(editing ? 'edit' : mode) === m ? 'page' : undefined} aria-haspopup={m === 'edit' ? 'dialog' : undefined}
-        disabled={m === 'edit' ? !opened || !!busy || !engine : !opened && m !== 'photo'} onclick={() => goMode(m)}>
+        disabled={m === 'edit' ? !opened || working || !engine : !opened && m !== 'photo'} onclick={() => goMode(m)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>{t(key)}
       </button>
     {/each}
@@ -2751,7 +2767,7 @@
 
   {#if editing && engine && opened}
     <Editor {engine} initial={$state.snapshot(topEdits) as PhotoEdits} source={{ width: opened.info.width, height: opened.info.height }}
-      onDone={(e) => void applyEdits(e)} onCancel={() => (editing = false)} />
+      onDone={(e) => void applyEdits(e).finally(focusEditorTab)} onCancel={() => { editing = false; void focusEditorTab(); }} />
   {/if}
 
   {#if ask}
