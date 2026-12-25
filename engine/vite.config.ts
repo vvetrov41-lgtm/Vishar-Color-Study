@@ -47,7 +47,7 @@ function sharedFiles(): Plugin {
 
 // Files cached on install, besides the build's own assets. The 12/48 MP samples are big:
 // they are cached on first use instead.
-const PUBLIC_PRECACHE = ['./', 'manifest.webmanifest', 'icon-192.png', 'apple-touch-icon.png', 'art-paints.json'];
+const PUBLIC_PRECACHE = ['./', 'manifest.webmanifest', 'icon-192.png', 'apple-touch-icon.png', 'icon-512.png', 'v-light.png', 'v-dark.png', 'wordmark-white.webp', 'wordmark-black.webp', 'start-sample.webp', 'art-paints.json'];
 
 /** Emits sw.js with the precache list of this build. */
 function serviceWorker(): Plugin {

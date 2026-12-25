@@ -267,13 +267,13 @@
     border-radius: 8px; padding: 6px 12px; cursor: pointer; min-height: 36px;
   }
   button:disabled { opacity: 0.45; }
-  button.active { border-color: #fb923c; color: #fb923c; }
-  .primary { background: #fb923c; border-color: #fb923c; color: #111; font-weight: 600; }
+  button.active { border-color: #f2f2f2; color: #f2f2f2; }
+  .primary { background: #f2f2f2; border-color: #f2f2f2; color: #111; font-weight: 600; }
   .chip { font-size: 13px; padding: 4px 10px; }
   .seg.tabs { display: flex; gap: 4px; }
   .seg.tabs button { flex: 1; }
   .slider { display: grid; grid-template-columns: 7.5em 1fr 5.5em; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; }
-  .slider input { width: 100%; accent-color: #fb923c; }
+  .slider input { width: 100%; accent-color: #f2f2f2; }
   .val { font-size: 12px; padding: 2px 6px; min-height: 28px; font-variant-numeric: tabular-nums; }
   .filters { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 4px; }
   .filter { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; flex: none; font-size: 12px; }

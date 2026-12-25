@@ -75,7 +75,57 @@ const es: Record<ToneKey, string> = {
   mapTitle: 'Mapa de tonos',
   mapRow: 'L* {lo}–{hi} · {share} % del dibujo',
 };
-export const TONE_STRINGS = { ru, en, es };
+const tr: Record<ToneKey, string> = {
+  scaleGroup: 'Ton ölçeği, koyudan açığa',
+  swatch: 'Ton {n}, etiket {tag}, resmin %{share} kadarı',
+  hint: 'Ölçekte ya da resimde bir tona dokun. Tekrar dokunmak seçimi kaldırır.',
+  card: 'Ton {n} / {k}',
+  tag: 'Etiket (en fazla 5 karakter)',
+  tagNote: 'Etiket bir çalışma notudur. Uygulama ondan hiçbir şey hesaplamaz.',
+  range: 'L* aralığı: {lo}–{hi}',
+  area: 'Resmin %{share} kadarı',
+  paint: 'Boyama', tone: 'Ton', map: 'Harita',
+  preset: 'Renk ölçeği', gray: 'Gri', heat: 'Ateş', water: 'Su', earth: 'Toprak',
+  color: 'Bu tonun kendi rengi', colorReset: 'Ölçek rengine dön',
+  bounds: 'Ton sınırları', boundsHint: 'Sınırı parmağınla sürükle ya da ok tuşlarıyla kaydır.',
+  boundary: '{a} ile {b} tonları arasındaki sınır',
+  auto: 'Otomatik', unpin: 'Etiketleri yerine koy',
+  loading: 'Tonlar hesaplanıyor…',
+  layer: 'Resimdeki ton etiketleri',
+  label: 'Etiket {tag}, ton {n}, resmin %{share} kadarı. Oklar taşır, Delete yerine koyar.',
+  tagBlack: 'SİYAH', tagSkin: 'DERİ',
+  printTags: 'Ton etiketleri', printNone: 'Yok', printSheets: 'Sayfalarda', printMap: 'Ayrı harita',
+  skipped: 'Sayfalara sığmayan etiket: {n}.',
+  noTags: 'Etiketler oluşturulamadı: sayfalar etiketsiz yazdırıldı.',
+  mapTitle: 'Ton haritası',
+  mapRow: 'L* {lo}–{hi} · resmin %{share} kadarı',
+};
+const de: Record<ToneKey, string> = {
+  scaleGroup: 'Tonskala, dunkel nach hell',
+  swatch: 'Ton {n}, Markierung {tag}, {share} % des Bildes',
+  hint: 'Tippe auf einen Ton in der Skala oder im Bild. Nochmal tippen hebt die Auswahl auf.',
+  card: 'Ton {n} von {k}',
+  tag: 'Markierung (bis 5 Zeichen)',
+  tagNote: 'Die Markierung ist eine Arbeitsnotiz. Die App berechnet daraus nichts.',
+  range: 'L*-Bereich: {lo}–{hi}',
+  area: 'Fläche: {share} % des Bildes',
+  paint: 'Färbung', tone: 'Ton', map: 'Karte',
+  preset: 'Farbskala', gray: 'Grau', heat: 'Glut', water: 'Wasser', earth: 'Erde',
+  color: 'Eigene Farbe dieses Tons', colorReset: 'Zurück zur Skalenfarbe',
+  bounds: 'Tongrenzen', boundsHint: 'Grenze mit dem Finger ziehen oder mit Pfeiltasten verschieben.',
+  boundary: 'Grenze zwischen Ton {a} und {b}',
+  auto: 'Auto', unpin: 'Verschobene Markierungen zurücksetzen',
+  loading: 'Töne werden berechnet…',
+  layer: 'Tonmarkierungen im Bild',
+  label: 'Markierung {tag}, Ton {n}, {share} % des Bildes. Pfeile verschieben, Entf setzt zurück.',
+  tagBlack: 'SCHW', tagSkin: 'HAUT',
+  printTags: 'Tonmarkierungen', printNone: 'Keine', printSheets: 'Auf den Blättern', printMap: 'Als eigene Karte',
+  skipped: 'Markierungen ohne Platz auf den Blättern: {n}.',
+  noTags: 'Die Markierungen ließen sich nicht erstellen: Blätter ohne sie gedruckt.',
+  mapTitle: 'Tonkarte',
+  mapRow: 'L* {lo}–{hi} · {share} % des Bildes',
+};
+export const TONE_STRINGS = { ru, en, es, tr, de };
 
 export function toneText(lang: string, key: ToneKey, p: Record<string, string | number> = {}): string {
   const d = TONE_STRINGS[lang as keyof typeof TONE_STRINGS] ?? en;

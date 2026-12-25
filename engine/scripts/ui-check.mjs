@@ -13,11 +13,20 @@ const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--stric
 await new Promise((r) => setTimeout(r, 2500));
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
 let failed = false;
+// The first run asks for a language; every context but the one that checks that step starts
+// with the answer already given.
+const newContext = browser.newContext.bind(browser);
+browser.newContext = async ({ firstRun, ...options } = {}) => {
+  const ctx = await newContext(options);
+  const lang = (options.locale ?? 'en-US').slice(0, 2);
+  if (!firstRun) await ctx.addInitScript((l) => { try { if (!localStorage.getItem('vishar.lang')) localStorage.setItem('vishar.lang', l); } catch {} }, lang);
+  return ctx;
+};
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed = true; };
 const CYRILLIC = /[А-Яа-яЁё]/;
 // Words of the data, not of the interface, that may stay as they are in any language.
-const LOCALES = { ru: 'ru-RU', en: 'en-US', es: 'es-ES' };
-const SAMPLE = { ru: 'Флэш', en: 'Flash', es: 'Flash' };
+const LOCALES = { ru: 'ru-RU', en: 'en-US', es: 'es-ES', tr: 'tr-TR', de: 'de-DE' };
+const SAMPLE = { ru: 'Флэш', en: 'Flash', es: 'Flash', tr: 'Flash', de: 'Flash' };
 const TOOLS = ['design', 'contrast', 'pigments', 'lines', 'distance', 'spread', 'skin'];
 
 try {
@@ -72,15 +81,15 @@ try {
     // Pipette on the original: the colour card.
     const box = await page.locator('.stage canvas').first().boundingBox();
     await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.42);
-    await page.locator('section.card h2').filter({ hasText: /Цвет|Colour|Color/ }).waitFor({ timeout: 10000 });
+    await page.locator('section.card h2').filter({ hasText: /Цвет|Colour|Color|Renk|Farbe/ }).waitFor({ timeout: 10000 });
     await page.mouse.click(box.x + 2, box.y + 2); // lifts the loupe
     await snap('original');
-    await page.locator('section.card h2').filter({ hasText: /Цвет|Colour|Color/ }).scrollIntoViewIfNeeded();
+    await page.locator('section.card h2').filter({ hasText: /Цвет|Colour|Color|Renk|Farbe/ }).scrollIntoViewIfNeeded();
     await snap('color-card');
     await scan('color card');
 
     // Photo editor: the sheet opens, its three tabs are translated, «Cancel» leaves the photo as it was.
-    await page.locator('.chain button', { hasText: /Редактор|Editor/ }).click();
+    await page.locator('.chain button', { hasText: /Редактор|Editor|Düzenle/ }).click();
     await page.locator('.editor .handle').first().waitFor();
     await snap('editor-crop');
     await scan('editor crop');
@@ -96,12 +105,12 @@ try {
 
     // Compare A/B: the card puts colours into A and B, the sheet gives a one-line verdict.
     {
-      const card = page.locator('section.card').filter({ has: page.locator('h2', { hasText: /Цвет|Colour|Color/ }) });
-      await card.getByRole('button', { name: /^(В A|To A|Como A)$/ }).click();
+      const card = page.locator('section.card').filter({ has: page.locator('h2', { hasText: /Цвет|Colour|Color|Renk|Farbe/ }) });
+      await card.getByRole('button', { name: /^(В A|To A|Como A|A’ya|Zu A)$/ }).click();
       await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.8);
       await page.waitForTimeout(600);
       await page.mouse.click(box.x + 2, box.y + 2);
-      await card.getByRole('button', { name: /^(В B|To B|Como B)$/ }).click();
+      await card.getByRole('button', { name: /^(В B|To B|Como B|B’ye|Zu B)$/ }).click();
       const cmp = page.locator('section.card.compare');
       await cmp.locator('.verdict').waitFor({ timeout: 5000 });
       const verdict = (await cmp.locator('.verdict').innerText()).trim();
@@ -141,7 +150,7 @@ try {
       await page.waitForTimeout(500);
       const zoomed = await page.evaluate(() => window.__engineDev.report().viewer.picked);
       // Unzoomed pick at the same image point, in full screen, for the reference.
-      await page.locator('.fsbar button', { hasText: /Вписать|Fit|Ajustar/ }).click();
+      await page.locator('.fsbar button', { hasText: /Вписать|Fit|Ajustar|Sığdır|Einpassen/ }).click();
       await page.mouse.click(target.x, target.y);
       await page.waitForTimeout(500);
       const ref = await page.evaluate(() => window.__engineDev.report().viewer.picked);
@@ -166,7 +175,7 @@ try {
       await settle();
       const view = await page.evaluate(() => window.__engineDev.report().view.view);
       if (k === 1) {
-        await page.locator('section.card.controls .primary').last().filter({ hasText: /палитр|palette|paleta/i }).click();
+        await page.locator('section.card.controls .primary').last().filter({ hasText: /палитр|palette|paleta|palet/i }).click();
         await settle();
         await page.waitForFunction(() => window.__engineDev.report().stage2.palette, null, { timeout: 30000 });
         // A palette swatch goes straight into the selected compare slot.
@@ -181,25 +190,25 @@ try {
         await sel.first().selectOption('oil');
         await page.locator('section.card.controls select option', { hasText: 'Winsor & Newton' }).first().waitFor({ state: 'attached', timeout: 30000 });
         await sel.nth(1).selectOption({ label: 'Winsor & Newton' });
-        await page.locator('section.card.controls button', { hasText: /^(Выбрать|Choose|Elegir)$/ }).click();
-        await page.locator('section.card.controls button', { hasText: /Тёплый и холодный|Split primary|Cálido y frío/ }).click();
+        await page.locator('section.card.controls button', { hasText: /^(Выбрать|Choose|Elegir|Seç|Auswählen)$/ }).click();
+        await page.locator('section.card.controls button', { hasText: /Тёплый и холодный|Split primary|Cálido y frío|Ayrık ana renkler|Geteilte Primärfarben/ }).click();
         const nMine = await page.locator('.minedots .dot').count();
         check(nMine >= 7, `${lang}: split-primary preset puts ${nMine} oil paints in «my paints»`);
         await page.locator('.minelist').scrollIntoViewIfNeeded();
         await snap('my-paints');
         await scan('my paints');
-        await page.locator('section.card.controls button', { hasText: /^(Готово|Done|Listo)$/ }).click();
+        await page.locator('section.card.controls button', { hasText: /^(Готово|Done|Listo|Tamam|Fertig)$/ }).click();
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.42);
         await page.mouse.click(box.x + 2, box.y + 2);
-        await page.getByRole('button', { name: /Подобрать смесь|Find a mix|Buscar mezcla/ }).click();
+        await page.getByRole('button', { name: /Подобрать смесь|Find a mix|Buscar mezcla|Karışım bul|Mischung finden/ }).click();
         await page.locator('.recipe').first().waitFor({ timeout: 15000 });
         const nRec = await page.locator('.recipe').count();
         check(nRec >= 1, `${lang}: mixing gives ${nRec} recipes`);
         await page.locator('.recipe').first().scrollIntoViewIfNeeded();
         await snap('mix-recipe');
         await scan('mix recipe');
-        await page.getByRole('button', { name: /^(просто|simple|sencilla)$/ }).click();
+        await page.getByRole('button', { name: /^(просто|simple|sencilla|basit|einfach)$/ }).click();
         await snap('mix-simple');
         await page.evaluate(() => window.scrollTo(0, 0));
       }
@@ -219,7 +228,7 @@ try {
             await page.evaluate(() => window.scrollTo(0, 0));
             await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.42);
             await page.mouse.click(box.x + 2, box.y + 2);
-            await page.getByRole('button', { name: /Подобрать смесь|Find a mix|Buscar mezcla/ }).click();
+            await page.getByRole('button', { name: /Подобрать смесь|Find a mix|Buscar mezcla|Karışım bul|Mischung finden/ }).click();
             await page.locator('.recipe').first().waitFor({ timeout: 20000 });
             check(await page.locator('.recipe').count() >= 1, `${lang}: tattoo ink mix gives recipes`);
             await page.locator('.recipe').first().scrollIntoViewIfNeeded();
@@ -251,12 +260,12 @@ try {
 
     await page.locator('.sheet button').click();
     // Before/after wipe, undo, and print: A4 sheets with a real PDF.
-    await page.locator('.hud button', { hasText: /Было|Before|Antes/ }).click();
+    await page.locator('.hud button', { hasText: /Было|Before|Antes|Önce|Vorher/ }).click();
     check(await page.locator('.wipe').count() === 1, `${lang}: before/after handle appears`);
     await page.locator('.wipe').focus();
     await page.keyboard.press('ArrowLeft');
     check(await page.locator('.wipe').getAttribute('aria-valuenow') === '48', `${lang}: arrow moves the divider by 2 %`);
-    await page.locator('.hud button', { hasText: /Было|Before|Antes/ }).click();
+    await page.locator('.hud button', { hasText: /Было|Before|Antes|Önce|Vorher/ }).click();
     const levels = () => page.evaluate(() => window.__engineDev.report().view.values.levels);
     const before = await levels();
     await page.waitForTimeout(600);
@@ -343,6 +352,130 @@ try {
     await page.keyboard.press('Escape');
     check((await report()).chain?.[0]?.edits !== undefined || await page.locator('dialog.ask').count() === 0, `B1 ${scheme}: cancel keeps the photo`);
     check(!errors.length, `B1 ${scheme}: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+  // W1–W4 of the usability audit: errors, work that must not be lost, moving a zoomed picture.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US', serviceWorkers: 'block' });
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`http://localhost:${PORT}/?draft=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    await page.locator('#photo-input').setInputFiles({ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a photo') });
+    await page.locator('.floating[role=alert]').waitFor({ timeout: 30000 });
+    const message = await page.locator('.floating span').innerText();
+    check(/could not read|couldn.t read|JPEG/i.test(message) && !/decod/i.test(message), `W1: a broken photo is explained in the interface language (${message})`);
+    await page.locator('.floating button').click();
+    check(await page.locator('.floating').count() === 0, 'W1: the error closes');
+    const settle = async () => {
+      await page.waitForFunction(() => !document.querySelector('.stage .hint[role=status]') && !document.querySelector('.progress'), null, { timeout: 60000 });
+      await page.waitForTimeout(500);
+    };
+    await page.getByRole('button', { name: 'Flash', exact: true }).click();
+    await page.waitForFunction(() => window.__engineDev.report().open, null, { timeout: 30000 });
+    await settle();
+    const box = await page.locator('.stage').boundingBox();
+    const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const transform = () => page.locator('.zoom').evaluate((n) => n.style.transform);
+    await page.mouse.move(mid.x, mid.y);
+    await page.mouse.wheel(0, -600);
+    await page.waitForTimeout(200);
+    let was = await transform();
+    check(was.includes('scale'), 'W4: the wheel zooms');
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(mid.x + 80, mid.y + 40, { steps: 4 });
+    await page.mouse.up({ button: 'middle' });
+    check((await transform()) !== was && !(await page.evaluate(() => !!window.__engineDev.report().viewer.picked)), 'W4: the middle button moves the picture and picks nothing');
+    was = await transform();
+    await page.keyboard.down('Space');
+    await page.mouse.down();
+    await page.mouse.move(mid.x - 40, mid.y - 30, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.up('Space');
+    check((await transform()) !== was && !(await page.evaluate(() => !!window.__engineDev.report().viewer.picked)), 'W4: Space and drag move it and pick nothing');
+    was = await transform();
+    await page.keyboard.press('ArrowRight');
+    check((await transform()) !== was, 'W4: the arrows move it');
+    was = await transform();
+    await page.keyboard.down('Shift');
+    await page.mouse.wheel(0, -120);
+    await page.keyboard.up('Shift');
+    await page.waitForTimeout(200);
+    check((await transform()) !== was && (await transform()).split('scale')[1] === was.split('scale')[1], 'W4: Shift and wheel move it sideways');
+    await page.locator('.hud button[aria-label="Zoom out"]').click();
+    await page.locator('.hud button', { hasText: 'Fit' }).click();
+    check((await transform()) === '', 'W4: the zoom buttons work outside full screen');
+    await page.mouse.click(mid.x, mid.y);
+    await page.getByRole('button', { name: 'Find on photo' }).click();
+    await page.waitForTimeout(500);
+    check((await page.evaluate(() => window.__engineDev.report().view.view)) === 'highlight' && await page.locator('[data-section=highlight][aria-current=page]').count() === 1
+      && await page.getByRole('button', { name: 'Find on photo' }).count() === 1, 'W1: «Find on photo» opens Highlight and keeps the colour card');
+    // W2: hand-moved tone bounds count as work.
+    await page.locator('[data-mode=study]').click();
+    await page.locator('[data-section=values]').click();
+    await page.locator('.tone-panel .handle').first().waitFor();
+    await page.locator('.tone-panel .handle').first().focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(400);
+    await page.locator('#photo-input').setInputFiles(new URL('../test/fixtures/portrait_1k.png', import.meta.url).pathname);
+    await page.locator('dialog.ask[open]').waitFor({ timeout: 10000 }).catch(() => {});
+    check(await page.locator('dialog.ask[open]').count() === 1, 'W2: moved tone bounds are not dropped without asking');
+    check(!errors.length, `W1–W4: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+    await ctx.close();
+  }
+  // W1: on a short phone a tap opens the panel that holds the colour card.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 667 }, locale: 'en-US', hasTouch: true, serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${PORT}/?draft=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    await page.getByRole('button', { name: 'Flash', exact: true }).click();
+    await page.waitForFunction(() => window.__engineDev.report().open, null, { timeout: 30000 });
+    await page.waitForTimeout(1000);
+    check(await page.locator('.app.p-min').count() === 1, 'W1: a short screen starts with the panel closed');
+    const c = await page.locator('.stage canvas').first().boundingBox();
+    await page.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2);
+    await page.locator('.app.p-half .big').waitFor({ timeout: 10000 }).catch(() => {});
+    check(await page.locator('.app.p-half .big').isVisible(), 'W1: a tap shows the colour card');
+    await ctx.close();
+  }
+  // Brand and first run: language first, wordmark, tips per section, about.
+  for (const [device, viewport] of [['iPhone', { width: 390, height: 844 }], ['iPad', { width: 834, height: 1194 }]]) {
+    const ctx = await browser.newContext({ viewport, locale: 'en-US', serviceWorkers: 'block', firstRun: true });
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`http://localhost:${PORT}/?draft=0`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    check(await page.locator('.langstep button').count() === 5 && await page.locator('.tri').count() === 0, `first run ${device}: the language is asked first`);
+    mkdirSync(`${OUT}/first-run`, { recursive: true });
+    await page.screenshot({ path: `${OUT}/first-run/${device}-language.png` });
+    await page.getByRole('button', { name: 'Türkçe' }).click();
+    check(await page.locator('.langstep').count() === 0 && await page.getByText('Fotoğraf aç').count() > 0 && await page.getByText('Dosya aç').isVisible(), `first run ${device}: Turkish start screen with the wordmark`);
+    await page.screenshot({ path: `${OUT}/first-run/${device}-start.png` });
+    await page.getByRole('button', { name: 'Flash', exact: true }).click();
+    await page.locator('.tip').waitFor({ timeout: 30000 });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${OUT}/first-run/${device}-tip.png` });
+    const stage = await page.locator('.stage').boundingBox(), card = await page.locator('.tip').boundingBox();
+    check(card.y >= stage.y + stage.height - 1 || card.x >= stage.x + stage.width - 1, `tips ${device}: the tip does not cover the working area`);
+    check(await page.locator('.body').evaluate((n) => n.scrollTop === 0), `tips ${device}: a new photo shows the panel from its top`);
+    const first = await page.locator('.tip span').innerText();
+    await page.locator('.tip button').first().click();
+    check((await page.locator('.tip span').innerText()) !== first, `tips ${device}: the next tip follows a dismissed one`);
+    await page.locator('[data-mode=study]').click();
+    await page.locator('[data-section=values]').click();
+    check(/Tonlar koyudan açığa/.test(await page.locator('.tip span').innerText()), `tips ${device}: the tone map is explained where it is used`);
+    await page.locator('[data-mode=print]').click();
+    check(/%100/.test(await page.locator('.print-panel .tip span').innerText()), `tips ${device}: A4 printing is explained where it is used`);
+    await page.locator('.tip button.link').click();
+    check(await page.locator('.tip').count() === 0, `tips ${device}: tips can be turned off`);
+    await page.reload();
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    check(await page.locator('.langstep').count() === 0 && await page.evaluate(() => localStorage.getItem('vishar.lang')) === 'tr'
+      && await page.evaluate(() => JSON.parse(localStorage.getItem('vishar.tips')).off) === true, `first run ${device}: the choice survives a restart`);
+    await page.getByRole('button', { name: 'Nasıl kullanılır' }).click();
+    check(await page.locator('dialog.help .about img[alt=Vishar]').count() === 1, `brand ${device}: help ends with the about block`);
+    check(!errors.length, `first run ${device}: no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
     await ctx.close();
   }
   // Tap and hold on the photo must not select text (iPhone report). Chromium touch only: WebKit

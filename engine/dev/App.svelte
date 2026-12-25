@@ -14,6 +14,7 @@
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
   import { alternatives, brandInkIds, evenTones, GREY_SERIES, INK_BRANDS, inkById, inkMixRecipes, nearestInks, type InkMix } from '../src/core/pigments';
   import { HINTS } from './hints';
+  import { backupProject, laterPerId, isNative, nativeShare } from './native';
   import Editor from './Editor.svelte';
   import Help from './Help.svelte';
   import Print from './Print.svelte';
@@ -26,7 +27,7 @@
   import { editSummary, isIdentity, NO_EDITS, type PhotoEdits } from '../src/core/edit';
   // The author's profile, a small link under the title. Empty url hides it.
   const INSTAGRAM = { url: 'https://www.instagram.com/vladimir_vishar/', handle: '@vladimir_vishar' };
-  import { i18n, LANGS, num, plural, setLang, t, type Key } from './i18n.svelte';
+  import { i18n, LANGS, num, needsLangChoice, plural, setLang, t, type Key } from './i18n.svelte';
   import { DEFAULT_GRID, gridGeometry, type GridParams } from '../src/core/grid';
   import { askPersist, DRAFT, deleteProject, getProject, inMemory, exportProjectFile, getBlob, importProjectFile, listProjects, renameProject, saveProject, saveView, storageInfo, type ProjectMeta, type StorageInfo } from './projects';
   import type { FullExport, OpenResult, PaletteResult, ParityReport, PickResult, SvgExport, ViewResult } from '../src/types';
@@ -83,7 +84,7 @@
 
   // Engine and storage errors come in Russian from the core: known ones are shown translated.
   const ERRORS: Array<[RegExp, Key]> = [
-    [/WebGL-контекст потерян/, 'err.glLost'], [/WebGL2 недоступен/, 'err.noWebgl'], [/не удалось декодировать/, 'err.decode'],
+    [/WebGL-контекст потерян/, 'err.glLost'], [/WebGL2 недоступен/, 'err.noWebgl'], [/не удалось декодировать|could not be decoded|decode/i, 'err.decode'],
     [/нечего экспортировать/, 'err.nothing'], [/не хватило памяти/, 'err.memory'], [/SVG есть только/, 'err.svgOnly'],
     [/прозрачный PNG есть только/, 'err.svgOnly'], [/трафарет делается/, 'err.stencilTab'], [/в полном размере экспортируются/, 'err.fullOnly'],
     [/это не файл проекта/, 'err.notProject'], [/файл проекта обрезан/, 'err.truncated'], [/проект не найден|нет файла проекта/, 'err.projectMissing'],
@@ -142,6 +143,7 @@
   let full = $state(false);
   let zoom = $state({ s: 1, x: 0, y: 0 });
   const ZOOM_MAX = 12;
+  let gestured = $state(false);
   const touches = new Map<number, { x: number; y: number }>();
   let gesture: { d: number; mx: number; my: number; z: { s: number; x: number; y: number } } | null = null;
   // The first finger of a pinch lands alone and already picks: the pinch puts the pick back.
@@ -165,6 +167,7 @@
     touches.clear();
     gesture = null;
     consumed = false;
+    gestured = false;
     release();
     document.body.classList.toggle('noscroll', on);
   }
@@ -190,6 +193,7 @@
     const [a, b] = [...touches.values()];
     gesture = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, z: { ...zoom } };
     consumed = true;
+    gestured = true;
     pinches++;
     release();
     if (beforePick) {
@@ -210,14 +214,37 @@
     node.addEventListener('touchstart', stop, { passive: false });
     return { destroy: () => node.removeEventListener('touchstart', stop) };
   }
+  // A mouse has one finger, and it is the pipette: the picture moves with the middle button,
+  // Space+drag, a sideways wheel or the arrows.
+  const PAN_STEP = 40;
+  let spaceHeld = false;
+  let drag: { id: number; x: number; y: number } | null = null;
+  function panBy(dx: number, dy: number) {
+    zoom = clampZoom({ s: zoom.s, x: zoom.x + dx, y: zoom.y + dy });
+    gestured = true;
+  }
+  function keyUp(e: KeyboardEvent) { if (e.key === ' ') spaceHeld = false; }
   function stageDown(e: PointerEvent) {
     // Buttons and tags over the photo keep their own pointer.
     if (!opened || (e.target as Element).closest('input, .hud, .fsbar, .fsbtn, .wipe')) return;
+    if (e.pointerType === 'mouse' && (e.button === 1 || (e.button === 0 && spaceHeld))) {
+      e.preventDefault();
+      e.stopPropagation();
+      box.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, ...stagePoint(e) };
+      return;
+    }
     touches.set(e.pointerId, stagePoint(e));
     if (touches.size === 1) beforePick = { picked, current, target: vs.highlight.target, level: vs.values.highlight, skin: vs.tattoo.skin };
     if (touches.size === 2) gestureStart();
   }
   function stageMove(e: PointerEvent) {
+    if (drag?.id === e.pointerId) {
+      const p = stagePoint(e);
+      panBy(p.x - drag.x, p.y - drag.y);
+      drag = { id: drag.id, ...p };
+      return;
+    }
     if (!touches.has(e.pointerId)) return;
     touches.set(e.pointerId, stagePoint(e));
     if (!gesture || touches.size < 2) return;
@@ -227,6 +254,7 @@
     zoom = clampZoom({ s, x: mx - cx * s, y: my - cy * s });
   }
   function stageUp(e: PointerEvent) {
+    if (drag?.id === e.pointerId) { drag = null; return; }
     touches.delete(e.pointerId);
     if (touches.size < 2) gesture = null;
     if (touches.size === 2) gestureStart();
@@ -235,13 +263,28 @@
   function stageWheel(e: WheelEvent) {
     if (!opened) return;
     e.preventDefault();
+    if (e.shiftKey) { panBy(-(e.deltaX || e.deltaY), 0); return; }
+    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { panBy(-e.deltaX, -e.deltaY); return; }
     const p = stagePoint(e);
+    gestured = true;
     zoomAt(Math.exp(-e.deltaY * 0.002), p.x, p.y);
   }
   function fullKey(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (shelf && e.key === 'Escape' && !ask) { shelf = false; return; }
     if (!opened || help || ask || editing || (e.target as Element)?.closest?.('input, select, textarea, dialog')) return;
+    if (e.key === ' ' && !(e.target as Element)?.closest?.('button, [role=button], [role=slider], a, summary, label')) {
+      spaceHeld = true;
+      e.preventDefault();
+      return;
+    }
+    const arrow = ({ ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[e.key];
+    // The wipe, the tone bounds and the tags take their own arrows first.
+    if (arrow && zoom.s > 1 && !e.defaultPrevented) {
+      e.preventDefault();
+      panBy(arrow[0] * PAN_STEP, arrow[1] * PAN_STEP);
+      return;
+    }
     if (e.key === 'Escape' && full) setFull(false);
     else if (e.key === '+' || e.key === '=') zoomAt(1.5);
     else if (e.key === '-') zoomAt(1 / 1.5);
@@ -262,15 +305,48 @@
   const STUDY: Section[] = ['values', 'notan', 'temperature', 'simplify', 'drawing'];
   const COLOR: Section[] = ['palette', 'highlight'];
   let printing = $state(false);
-  const mode: Mode = $derived(printing ? 'print' : section === 'original' ? 'photo' : COLOR.includes(section) ? 'color' : section === 'tattoo' ? 'tattoo' : 'study');
+  // Drawing is one view with two doors: «Разбор», and a tool row entry in «Тату». The flag only says
+  // which door was used; the parameters and exports are the same vs.drawing either way.
+  let drawingInTattoo = $state(false);
+  const tattooDrawing = $derived(section === 'drawing' && drawingInTattoo);
+  let lastTattoo: 'tattoo' | 'drawing' = 'tattoo';
+  const mode: Mode = $derived(printing ? 'print' : section === 'original' ? 'photo' : COLOR.includes(section) ? 'color' : section === 'tattoo' || tattooDrawing ? 'tattoo' : 'study');
+  const tip: Key | undefined = $derived.by(() => {
+    if (tips.off) return undefined;
+    const list: Key[] = mode === 'photo' ? ['tip.tap', 'tip.study']
+      : mode === 'color' ? ['tip.loupe', 'tip.palette']
+      : mode === 'tattoo' ? ['tip.width']
+      : mode === 'print' ? ['tip.print', 'tip.sheets']
+      : section === 'values' ? ['tip.tones', 'tip.bounds', 'tip.tags'] : section === 'notan' ? ['tip.notan'] : [];
+    return list.find((k) => !tips.seen.includes(k));
+  });
   let lastStudy: Section = 'values', lastColor: Section = 'palette';
-  $effect(() => { if (STUDY.includes(section)) lastStudy = section; else if (COLOR.includes(section)) lastColor = section; });
+  $effect(() => {
+    if (section === 'tattoo' || tattooDrawing) lastTattoo = tattooDrawing ? 'drawing' : 'tattoo';
+    else if (STUDY.includes(section)) lastStudy = section;
+    else if (COLOR.includes(section)) lastColor = section;
+  });
   function goMode(m: Mode) {
     printing = m === 'print';
     hint = null;
     setWipe(null);
     if (m === 'print') { if (panel === 'min') panel = 'half'; return; }
-    openSection(m === 'photo' ? 'original' : m === 'study' ? lastStudy : m === 'color' ? lastColor : 'tattoo');
+    if (m === 'tattoo' && lastTattoo === 'drawing') openTattooDrawing();
+    else openSection(m === 'photo' ? 'original' : m === 'study' ? lastStudy : m === 'color' ? lastColor : 'tattoo');
+  }
+  function openTattooDrawing() {
+    openSection('drawing');
+    drawingInTattoo = true;
+  }
+  function openTool(k: TattooTool) {
+    vs.tattoo.tool = k;
+    vs.tattoo.pigments.focus = -1;
+    openSection('tattoo');
+  }
+  /** From the drawing straight to «Линии», reading these same lines. */
+  function checkDrawingLines() {
+    vs.tattoo.lines.source = 'drawing';
+    openTool('lines');
   }
   function goSection(v: Section) {
     printing = false;
@@ -416,6 +492,7 @@
       const blob = await engine.exportWork(), name = stepName();
       vs.tattoo.pigments.focus = -1;
       vs.tattoo.tool = 'design';
+      lastTattoo = 'tattoo';
       await openBlob(blob, name, true);
       chain = [...chain, { label: name, blob }];
       palette = null; current = null; picked = null;
@@ -483,7 +560,7 @@
   async function saveChain() {
     if (!project || !chain.length) return;
     const id = project.id, name = project.name, steps = plainChain(), view = $state.snapshot(vs), extra = extraState();
-    await queued(async () => { await saveProject({ id, name, chain: steps, view, extra }); });
+    await queued(async () => { await saveProject({ id, name, chain: steps, view, extra }); mirrorNow(id); });
     await refreshProjects();
   }
 
@@ -497,6 +574,7 @@
       if (storage && !storage.persisted) await askPersist();
       const name = photoName.split('/').pop()!.replace(/\.[a-z0-9]+$/i, '') || t('proj.defaultName');
       const m = await saveProject({ name, chain: plainChain(), view: $state.snapshot(vs), extra: extraState() });
+      mirrorNow(m.id);
       lsSet(LAST_KEY, m.id);
       await forgetDraft();
       project = { id: m.id, name: m.name };
@@ -524,6 +602,8 @@
       Object.assign(vs, view);
       vs.print = view.print;
       section = (TABS.some(([k]) => k === vs.view) ? vs.view : 'original') as Section;
+      drawingInTattoo = false;
+      lastTattoo = 'tattoo';
       chain = steps;
       project = p.id === DRAFT ? null : { id: p.id, name: p.name };
       if (project) { photoName = p.name; await forgetDraft(); }
@@ -568,6 +648,17 @@
     await refreshProjects();
   }
 
+  // In the iOS app a saved project also lands in Files as a .vishar, outside the web storage.
+  async function mirror(id: string) {
+    if (!isNative() || id === DRAFT) return;
+    try { await backupProject(id, await exportProjectFile(id)); } catch (e) { console.warn('backup failed', e); }
+  }
+  // In line with the other writes, without touching the «not saved» mark: mirror never rejects.
+  function mirrorNow(id: string) {
+    writes = writes.then(() => mirror(id));
+  }
+  const viewMirror = laterPerId(mirrorNow, 3000);
+
   async function shareProject(p: ProjectMeta) {
     const f = await exportProjectFile(p.id);
     await shareFile(f.blob, f.name);
@@ -582,6 +673,9 @@
       if (await mayReplace()) await openProject(m);
     } catch (err) {
       projectMsg = t('proj.importFailed', { e: errText(err) });
+      if (!shelf) error = projectMsg;
+    } finally {
+      (e.target as HTMLInputElement).value = '';
     }
   }
 
@@ -623,7 +717,7 @@
     clearTimeout(viewTimer);
     if (!chain.length || loadingProject || saving) return;
     const view = $state.snapshot(vs), extra = extraState(), id = project?.id;
-    if (id) { void queued(() => saveView(id, view, extra)); return; }
+    if (id) { void queued(async () => { await saveView(id, view, extra); viewMirror.schedule(id); }); return; }
     const steps = plainChain(), name = photoName;
     void queued(() => saveProject({ id: DRAFT, name, chain: steps, view, extra }));
   }
@@ -746,7 +840,7 @@
     const all = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
     const ext = all.filter((r) => new URL(r.name).origin !== location.origin).map((r) => r.name);
     // Images fetched at all: only the built-in test photos may be here (opened from the chips).
-    const imgs = all.map((r) => new URL(r.name)).filter((u) => /\.(jpe?g|png|heic|heif|webp|dng)$/i.test(u.pathname) && !/(fixtures|samples)\//.test(u.pathname) && !/icon|touch/.test(u.pathname)).map((u) => u.pathname);
+    const imgs = all.map((r) => new URL(r.name)).filter((u) => /\.(jpe?g|png|heic|heif|webp|dng)$/i.test(u.pathname) && !/(fixtures|samples)\//.test(u.pathname) && !/icon|touch|wordmark-|v-light|v-dark|start-sample/.test(u.pathname)).map((u) => u.pathname);
     net = { total: all.length, external: ext, bodies: sentBodies, images: imgs };
   }
 
@@ -846,6 +940,26 @@
   }
   // Explanation sheet opened by an «i» next to a control.
   let hint: string | null = $state(null);
+  // First run: the language is asked before anything else. Nothing is reset by changing it.
+  let needLang = $state(needsLangChoice());
+  function chooseLang(l: (typeof LANGS)[number][0]) { setLang(l); needLang = false; }
+
+  // Short tips above the settings of the current section, one at a time. Which were dismissed
+  // and whether they are on at all is remembered on the device.
+  const TIPS_STORE = 'vishar.tips';
+  let tips: { off: boolean; seen: string[] } = $state(readTips());
+  function readTips(): { off: boolean; seen: string[] } {
+    try {
+      if (new URLSearchParams(location.search).get('intro') === '0') return { off: true, seen: [] };
+      const v = JSON.parse(localStorage.getItem(TIPS_STORE) ?? '{}') as { off?: boolean; seen?: unknown };
+      return { off: v.off === true, seen: Array.isArray(v.seen) ? v.seen.filter((x): x is string => typeof x === 'string') : [] };
+    } catch { return { off: false, seen: [] }; }
+  }
+  function saveTips(next: { off: boolean; seen: string[] }) {
+    tips = next;
+    try { localStorage.setItem(TIPS_STORE, JSON.stringify(next)); } catch { /* private mode: the tips come back next time */ }
+  }
+
   let sampleSize = $state(5);
   let picked: PickResult | null = $state(null);
   let loupeAt: { x: number; y: number } | null = $state(null);
@@ -898,7 +1012,8 @@
   }
 
   onMount(() => {
-    const onHide = () => { if (document.visibilityState === 'hidden') saveNow(); };
+    // Leaving the app: save, then back up without waiting for the quiet moment.
+    const onHide = () => { if (document.visibilityState === 'hidden') { saveNow(); void writes.then(() => viewMirror.flush()); } };
     document.addEventListener('visibilitychange', onHide);
     void refreshProjects();
     jank();
@@ -925,7 +1040,7 @@
           stencil: async () => { const r = await engine!.exportStencil(); return { pageMm: r.pageMm, designMm: r.designMm, ms: r.ms, bytes: r.pdf.length, head: new TextDecoder().decode(r.pdf.subarray(0, 8)) }; },
           svg: async () => { const s = await engine!.exportSvg(); return { loops: s.loops, points: s.points, ms: s.ms, bytes: s.svg.length, head: s.svg.slice(0, 200) }; },
           report,
-          lang: (l: 'ru' | 'en' | 'es') => setLang(l),
+          lang: (l: 'ru' | 'en' | 'es' | 'tr' | 'de') => setLang(l),
           help: (on: boolean) => { help = on; },
           grid: (patch: Partial<GridUi>) => { Object.assign(grid, patch); return $state.snapshot(grid); },
           projects: {
@@ -960,7 +1075,7 @@
     const t0 = performance.now();
     try {
       const r = await engine.open(blob, { edits: edits ? $state.snapshot(edits) as PhotoEdits : null });
-      if (!keep) { editMsg = ''; vs.tattoo.tool = 'design'; }
+      if (!keep) { editMsg = ''; vs.tattoo.tool = 'design'; drawingInTattoo = false; lastTattoo = 'tattoo'; }
       if (!keep && !loadingProject) {
         project = null;
         lsSet(LAST_KEY, null);
@@ -980,6 +1095,7 @@
       opened = { ...r, label, bytes: blob.size, firstFrameMs: Math.round(performance.now() - t0), stallMs: stall.max };
       last = v;
       photoGen++;
+      if (bodyBox) bodyBox.scrollTop = 0;
       pins = [];
       wipe = null; held = undefined;
       zoom = { s: 1, x: 0, y: 0 };
@@ -1039,9 +1155,18 @@
     done?.(a);
   }
 
-  /** Steps or edits that exist only in memory are not replaced without asking. */
+  /** Work done by hand on this photo that only the draft holds. */
+  function hasWork(): boolean {
+    if (chain.length > 1 || chain[0]?.edits) return true;
+    if (!chain.length) return false;
+    const print = vs.print && JSON.stringify({ ...DEFAULT_PRINT, ...vs.print, basis: undefined }) !== JSON.stringify({ ...DEFAULT_PRINT, basis: undefined });
+    return !!(vs.values.manual || vs.values.tags?.some((x) => x !== null) || vs.values.mapColors?.some((x) => x !== null)
+      || pins.length || compareA || compareB || print || vs.tattoo.widthCm !== DEFAULT_VIEW.tattoo.widthCm);
+  }
+
+  /** Work that exists only in the draft is not replaced without asking. */
   async function mayReplace(): Promise<boolean> {
-    if (project || !(chain.length > 1 || chain[0]?.edits)) return true;
+    if (project || !hasWork()) return true;
     const a = await question({ text: t('ask.replace'), ok: t('ask.saveOpen'), alt: t('ask.discard') });
     if (a === 'cancel') return false;
     if (a === 'ok') { await newProject(); return !!project; }
@@ -1122,9 +1247,12 @@
   }
 
   /** Switching sections drops what belonged to the previous one: the colour card and the loupe. */
+  let bodyBox: HTMLDivElement | undefined = $state();
   function openSection(v: Section) {
-    if (v !== section) { current = null; picked = null; loupeAt = null; hint = null; }
+    error = '';
+    if (v !== section) { current = null; picked = null; loupeAt = null; hint = null; if (bodyBox) bodyBox.scrollTop = 0; }
     section = v;
+    drawingInTattoo = false;
     setView(v === 'palette' ? 'original' : v);
   }
 
@@ -1195,6 +1323,13 @@
     loupeAt = null;
   }
 
+  /** The colour card lives in the panel: a tap must not answer into a collapsed one. */
+  function lift() {
+    const tapped = pressed && !consumed && tool === 'pipette';
+    release();
+    if (tapped && panel === 'min') panel = 'half';
+  }
+
   // The loupe canvas mounts after loupeAt is set, so draw once it is bound.
   $effect(() => {
     if (lcanvas && picked && loupeAt) drawLoupe();
@@ -1246,7 +1381,10 @@
 
   function findOnPhoto(info: ColorInfo) {
     vs.highlight = { ...vs.highlight, target: [...info.lab] as [number, number, number] };
-    vs.view = 'highlight';
+    // Go to the section itself, keeping the colour card that asked.
+    const card = current;
+    goSection('highlight');
+    current = card;
   }
 
   async function copyCode(k: string, v: string) {
@@ -1394,6 +1532,11 @@
 
   /** Share sheet on iPhone (Files, Illustrator, Procreate), download elsewhere. */
   async function shareFile(blob: Blob, name: string) {
+    try { await saveFile(blob, name); } catch (e) { error = errText(e); }
+  }
+  /** As shareFile, but a failure reaches the caller (the print panel reports its own). */
+  async function saveFile(blob: Blob, name: string) {
+    if (isNative()) return nativeShare(blob, name);
     const file = new File([blob], name, { type: blob.type });
     try {
       if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
@@ -1522,17 +1665,15 @@
 <!-- One photo input for every «open» button, first in the page: scripts and the camera share it. -->
 <input id="photo-input" class="vh" type="file" accept="image/*,.heic,.heif,.dng" onchange={onFile} />
 <input id="camera-input" class="vh" type="file" accept="image/*" capture="environment" onchange={onFile} />
+<input id="project-input" class="vh" type="file" accept=".vishar,application/octet-stream" onchange={onProjectFile} />
 
-<svelte:window onkeydown={fullKey} />
+<svelte:window onkeydown={fullKey} onkeyup={keyUp} onblur={() => (spaceHeld = false)} />
 
 <main class="app p-{panel}" class:empty={!opened} class:printing>
   <header class="top">
     <div class="brand">
-      <img src="icon-192.png" alt="" width="28" height="28" />
-      <div class="title">
-        <h1>Vishar Color Study</h1>
-        {#if INSTAGRAM.url}<a class="social" href={INSTAGRAM.url} target="_blank" rel="noopener noreferrer">{INSTAGRAM.handle}</a>{/if}
-      </div>
+      <picture><source srcset="v-dark.png" media="(prefers-color-scheme: dark)" /><img src="v-light.png" alt="" width="28" height="28" /></picture>
+      <h1 class="vh">Vishar Color Study</h1>
     </div>
     {#if opened}
       <button class="icon" onclick={() => travel()} disabled={!histFlags.undo || !!busy} aria-label={t('top.undo')} title={t('top.undo')}>↶</button>
@@ -1546,7 +1687,7 @@
   <div class="stage" class:full class:off={printing} bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} use:noCallout
     onpointerdowncapture={stageDown} onpointermovecapture={stageMove} onpointerupcapture={stageUp} onpointercancelcapture={stageUp} onwheel={stageWheel}>
     <div class="zoom" style:transform={zoom.s === 1 ? undefined : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`}>
-    <canvas bind:this={canvas} onpointerdown={tap} onpointermove={move} onpointerup={release} onpointercancel={release}
+    <canvas bind:this={canvas} onpointerdown={tap} onpointermove={move} onpointerup={lift} onpointercancel={release}
       aria-label={opened ? `${t(TABS.find(([v]) => v === section)?.[1] ?? 'tab.original')}: ${opened.label}` : t('stage.empty')}></canvas>
     {#if gridLines}
       <svg class="overlay grid" width={stageW} height={stageH} aria-hidden="true">
@@ -1589,7 +1730,11 @@
           <button aria-pressed={wipe !== null} onclick={() => setWipe(wipe === null ? 0.5 : null)}>{t('hud.wipe')}</button>
           {#if section === 'values'}<button aria-pressed={tagsOn} onclick={() => (tagsOn = !tagsOn)}>{t('hud.tags')}</button>{/if}
         {/if}
-        {#if zoom.s > 1.01 && !full}<button onclick={() => (zoom = { s: 1, x: 0, y: 0 })}>{t('stage.zoomFit')} · {num(zoom.s, 1)}×</button>{/if}
+        {#if zoom.s > 1.01 && !full}
+          <button onclick={() => zoomAt(1 / 1.5)} aria-label={t('stage.zoomOut')} title={t('stage.zoomOut')}>−</button>
+          <button onclick={() => zoomAt(1.5)} disabled={zoom.s >= ZOOM_MAX} aria-label={t('stage.zoomIn')} title={t('stage.zoomIn')}>+</button>
+          <button onclick={() => (zoom = { s: 1, x: 0, y: 0 })}>{t('stage.zoomFit')} · {num(zoom.s, 1)}×</button>
+        {/if}
       </div>
     {/if}
     {#if opened && !full}
@@ -1603,20 +1748,21 @@
         <button onclick={() => (zoom = { s: 1, x: 0, y: 0 })} disabled={zoom.s === 1}>{t('stage.zoomFit')}</button>
         <button class="primary" onclick={() => setFull(false)} aria-label={t('stage.exitFull')} title={t('stage.exitFull')}>✕</button>
       </div>
-      <p class="fshint">{t('stage.zoomHint')}</p>
+      {#if !gestured}<p class="fshint">{t('stage.zoomHint')}</p>{/if}
     {/if}
     {#if !opened}<div class="cover"></div>{/if}
     {#if !opened && !busy}<p class="hint">{engine ? t('stage.empty') : error ? '' : t('stage.starting')}</p>{/if}
     {#if busy}<p class="hint" role="status">{busy}</p>{/if}
     {#if progress > 0}<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress * 100)}><span style="width: {Math.round(progress * 100)}%"></span></div>{/if}
   </div>
-  {#if error}<p class="error floating" role="alert">{error}</p>{/if}
+  {#if error}<div class="error floating" role="alert"><span>{error}</span><button onclick={() => (error = '')} aria-label={t('stage.exitFull')} title={t('stage.exitFull')}>✕</button></div>{/if}
   </div>
 
   {#if opened && printing}
     <Print preview={printPreview} full={printFull} widthCm={vs.tattoo.widthCm} onwidth={(cm) => (vs.tattoo.widthCm = cm)} edits={topEdits}
-      sourceW={opened.info.width} sourceH={opened.info.height} viewKey={printKey} settings={vs.print} onsettings={(v) => (vs.print = v)} save={shareFile}
+      sourceW={opened.info.width} sourceH={opened.info.height} viewKey={printKey} settings={vs.print} onsettings={(v) => (vs.print = v)} save={saveFile}
       fullWidth={cpuView ? last?.work?.width : undefined}
+      tip={tipCard}
       tagScene={vs.view === 'values' && engine ? () => loadScene(engine!, $state.snapshot(vs.values), { lang: i18n.lang, pins: $state.snapshot(pins) }) : undefined} />
   {:else}
     {#if strip.length}
@@ -1637,14 +1783,32 @@
           <i aria-hidden="true">{panel === 'full' ? '▾' : '▴'}</i>
         </button>
       {/if}
-      <div class="body">
-        {#if !opened}
+      <div class="body" bind:this={bodyBox}>
+        {#if opened}{@render tipCard()}{/if}
+        {#if !opened && needLang}
+    <section class="card start langstep">
+      <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>Color Study</span></div>
+      <h2>{t('lang.choose')}</h2>
+      <div class="langs">
+        {#each LANGS as [l, name]}
+          <button class="btn" class:primary={i18n.lang === l} lang={l} onclick={() => chooseLang(l)}>{name}</button>
+        {/each}
+      </div>
+      <p class="muted">{t('lang.later')}</p>
+    </section>
+        {:else if !opened}
     <section class="card start">
+      <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>Color Study</span></div>
+      <figure class="tri">
+        <img src="start-sample.webp" alt="" width="800" height="600" />
+        <figcaption><span>{t('start.tri.photo')}</span><span>{t('start.tri.tone')}</span><span>{t('start.tri.contour')}</span></figcaption>
+      </figure>
       <h2>{t('start.title')}</h2>
       <p class="muted">{t('start.lead')}</p>
       <div class="row">
         <label class="btn primary" for="photo-input">{t('start.open')}</label>
         <label class="btn" for="camera-input">{t('start.camera')}</label>
+        <label class="btn" for="project-input">{t('start.openFile')}</label>
       </div>
       <p class="muted">{t('start.private')}</p>
       <p class="label">{t('start.samples')}</p>
@@ -1658,6 +1822,7 @@
           {/each}
         {/if}
       </div>
+      {#if INSTAGRAM.url}<p><a class="social" href={INSTAGRAM.url} target="_blank" rel="noopener noreferrer">{INSTAGRAM.handle}</a></p>{/if}
     </section>
         {:else}
     <div class="openbar" class:hide={mode !== 'photo'}>
@@ -1792,6 +1957,10 @@
         <label class="row"><span>{t('simp.darkDelta')} {@render i('simp.darkDelta')}</span> <b>{vs.simplify.darkDelta}</b><input type="range" min="5" max="40" bind:value={vs.simplify.darkDelta} /></label>
       {/if}
     {:else if vs.view === 'drawing'}
+      {#if tattooDrawing}
+        {@render toolRow('drawing')}
+        <div class="row"><button onclick={checkDrawingLines}>{t('tat.checkLines')}</button></div>
+      {/if}
       <div class="row">
         <span>{t('common.style')} {@render i('draw.mode')}</span>
         <div class="seg">
@@ -1810,10 +1979,7 @@
       {#if svgInfo}<p class="muted">{t('draw.svgInfo', { loops: svgInfo.loops, points: svgInfo.points, kb: Math.round(svgInfo.bytes / 1024), ms: svgInfo.ms })}</p>{/if}
     {:else if vs.view === 'tattoo'}
       {@const tt = vs.tattoo}
-      <div class="seg wrap">
-        {#each TOOLS as [k, key]}<button class:active={tt.tool === k} onclick={() => { vs.tattoo.tool = k; vs.tattoo.pigments.focus = -1; }}>{t(key)}</button>{/each}
-        {@render i('tat.tool')}
-      </div>
+      {@render toolRow(tt.tool)}
       {#if tt.tool !== 'skin' && tt.skin.use}
         <div class="row"><span class="muted">{t('tat.skinVersion', { tone: toneName(tt.skin.tone) })} <span class="dot" style="background: rgb({skinRgb(tt.skin).join(',')})"></span></span><button onclick={() => (vs.tattoo.skin.use = false)}>{t('tat.sourceDesign')}</button></div>
       {/if}
@@ -2073,6 +2239,15 @@
     {/if}
     <details class="common">
       <summary>{t('common.settings')}</summary>
+      <div class="row">
+        <span>{t('lang.label')}</span>
+        <div class="seg lang">
+          {#each LANGS as [l, name, short]}
+            <button class:active={i18n.lang === l} aria-pressed={i18n.lang === l} title={name} lang={l} onclick={() => setLang(l)}>{short}</button>
+          {/each}
+        </div>
+      </div>
+      <label class="row check"><input type="checkbox" checked={!tips.off} onchange={(e) => saveTips({ off: !e.currentTarget.checked, seen: [] })} /> {t('tip.show')}</label>
       <div class="row">
         <span>{t('smoothing.title')} {@render i('smoothing')}</span>
         <div class="seg">
@@ -2613,6 +2788,28 @@
     onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hint = hint === key ? null : key; } }}>i</span>
 {/snippet}
 
+{#snippet toolRow(current: TattooTool | 'drawing')}
+  <div class="seg wrap" role="group" aria-label={t('mode.tattoo')}>
+    {#each TOOLS as [k, key]}
+      {#if k === 'lines'}<button class:active={current === 'drawing'} aria-pressed={current === 'drawing'} onclick={openTattooDrawing}>{t('tab.drawing')}</button>{/if}
+      <button class:active={current === k} aria-pressed={current === k} onclick={() => openTool(k)}>{t(key)}</button>
+    {/each}
+    {@render i('tat.tool')}
+  </div>
+{/snippet}
+
+{#snippet tipCard()}
+  {#if tip}
+    <div class="tip" role="note">
+      <span>{t(tip)}</span>
+      <div>
+        <button onclick={() => saveTips({ off: false, seen: [...tips.seen, tip!] })}>{t('common.gotIt')}</button>
+        <button class="link" onclick={() => saveTips({ off: true, seen: tips.seen })}>{t('tip.off')}</button>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 <style>
   :global(:root) {
     --bg: #e4e4e4;
@@ -2620,7 +2817,7 @@
     --muted: #6e6e73;
     --card: #fafafa;
     --line: #e3e3e0;
-    --accent: #c2410c;
+    --accent: #1d1d1f;
     --on-accent: #fff;
     --warn: #a14a06;
     --ok: #15803d;
@@ -2635,8 +2832,8 @@
       --muted: #9a9aa0;
       --card: #242424;
       --line: #2c2c30;
-      --accent: #fb923c;
-      --on-accent: #1c0d04;
+      --accent: #f2f2f2;
+      --on-accent: #111;
       --ok: #4ade80;
       --bad: #f87171;
       --warn: #fbbf24;
@@ -2688,7 +2885,7 @@
   .fsbar button { min-width: 40px; height: 40px; background: rgba(0, 0, 0, 0.5); color: #fff; border-color: rgba(255, 255, 255, 0.35); }
   .fsbar button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .fsname { flex: 1; min-width: 0; color: #fff; font-weight: 600; text-shadow: 0 1px 2px #000; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fshint { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); bottom: calc(10px + env(safe-area-inset-bottom)); margin: 0; padding: 4px 10px; border-radius: 12px; text-align: center; font-size: 12px; color: #fff; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
+  .fshint { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); bottom: calc(64px + env(safe-area-inset-bottom)); margin: 0; padding: 4px 10px; border-radius: 12px; text-align: center; font-size: 12px; color: #fff; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
   :global(body.noscroll) { overflow: hidden; }
   .hint { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); pointer-events: none; }
   .project { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
@@ -2773,7 +2970,7 @@
     border: 1px solid var(--muted); border-radius: 50%; color: var(--muted); font: italic 600 11px/1 Georgia, serif; cursor: pointer;
   }
   .sheet {
-    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 10;
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 30;
     max-width: 640px; margin: 0 auto; padding: 14px; border-radius: 14px;
     background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
   }
@@ -2835,20 +3032,39 @@
   /* Shell (B4): the photo fills the screen; only the panel scrolls. */
   :global(html), :global(body) { height: 100%; overflow: hidden; }
   .app {
-    display: grid; height: 100vh; height: 100dvh; overflow: hidden;
+    /* border-box: the safe-area padding is part of the screen height, not added to it. */
+    display: grid; box-sizing: border-box; height: 100vh; height: 100dvh; overflow: hidden;
     grid-template: 'top' auto 'stage' minmax(0, 1fr) 'strip' auto 'panel' auto 'nav' auto / minmax(0, 1fr);
     padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
-  .app.empty { grid-template-rows: auto 120px 0 minmax(0, 1fr) auto; }
+  .app.empty { grid-template-rows: auto 0 0 minmax(0, 1fr) auto; }
+  .app.empty:has(.stage [role='status']) { grid-template-rows: auto 120px 0 minmax(0, 1fr) auto; }
+  .app.empty .stagebox { overflow: visible; z-index: 3; }
   button, .btn, select { min-height: 44px; min-width: 44px; }
   .top { grid-area: top; padding: 2px 8px; background: var(--card); gap: 2px; }
   .top h1 { font-size: 15px; }
-  @media (max-width: 439px) { .brand img { display: none; } }
+  .brand picture, .brand img { display: block; }
+  .start { max-width: 640px; margin-inline: auto; }
+  .hero { display: flex; flex-direction: column; align-items: center; background: #0d0d0e; color: #ece8e1; border-radius: 12px; padding: 8px 0 14px; }
+  .hero img { width: min(260px, 70%); height: auto; }
+  .hero span { font-size: 17px; letter-spacing: 0.08em; }
+  .tri { margin: 10px 0; }
+  .tri img { display: block; width: 100%; max-height: 30dvh; object-fit: cover; border-radius: 12px; }
+  .tri figcaption { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; font-size: 12px; color: var(--muted); padding-top: 4px; }
+  .tip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; }
+  .tip span { flex: 1 1 200px; }
+  .tip div { display: flex; gap: 4px; margin-left: auto; align-items: center; }
+  .langs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+  @media (orientation: portrait) and (min-width: 700px) {
+    .panel > .body { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
+  }
   .icon { padding: 0 8px; border-color: transparent; background: transparent; font-size: 20px; }
   .icon.wide { font-size: 14px; }
   .stagebox { grid-area: stage; position: relative; min-height: 0; }
   .stage.off { visibility: hidden; }
-  .floating { position: absolute; left: 8px; right: 8px; top: 8px; margin: 0; padding: 8px; background: var(--card); border-radius: 8px; z-index: 3; }
+  .floating { position: absolute; left: 8px; right: 8px; top: 8px; margin: 0; padding: 0 0 0 10px; display: flex; align-items: center; gap: 8px; background: var(--card); border-radius: 8px; z-index: 3; }
+  .floating span { flex: 1; min-width: 0; padding: 8px 0; overflow-wrap: anywhere; }
+  .floating button { flex: none; border-color: transparent; background: transparent; }
   .hud { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
   .hud button { pointer-events: auto; background: color-mix(in srgb, var(--card) 90%, transparent); border-radius: 22px; padding: 0 14px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
   .hud button[aria-pressed='true'] { background: var(--fg); color: var(--bg); }
@@ -2898,7 +3114,9 @@
       grid-template: 'top top top' auto 'nav stage panel' minmax(0, 1fr) 'nav strip panel' auto / 76px minmax(0, 1fr) clamp(272px, 30vw, 360px);
     }
     .app.empty { grid-template-rows: auto minmax(0, 1fr) 0; }
-    .modes { flex-direction: column; justify-content: flex-start; border-top: none; border-right: 1px solid var(--line); overflow-y: auto; }
+    /* Side by side the strip and the panel reach the bottom too: keep all three above the home indicator. */
+    .app { padding-bottom: env(safe-area-inset-bottom); }
+    .modes { flex-direction: column; justify-content: flex-start; padding-bottom: 4px; border-top: none; border-right: 1px solid var(--line); overflow-y: auto; }
     .modes button { flex: none; padding: 8px 0; }
     .panel { border-top: none; border-left: 1px solid var(--line); }
     .grab { pointer-events: none; }

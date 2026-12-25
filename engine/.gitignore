@@ -3,3 +3,7 @@ dist/
 ui-shots/
 edit-shots/
 ui-shots/
+ios/App/build/
+build/
+shots/
+dist-ios/

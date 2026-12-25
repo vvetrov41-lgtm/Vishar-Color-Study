@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { ru } from '../dev/locales/ru';
 import { en } from '../dev/locales/en';
 import { es } from '../dev/locales/es';
+import { tr } from '../dev/locales/tr';
+import { HINTS_TR } from '../dev/hints.tr';
+import { de } from '../dev/locales/de';
+import { HINTS_DE } from '../dev/hints.de';
+import { PRINT_STRINGS } from '../dev/locales/print';
+import { TONE_STRINGS } from '../dev/locales/tone';
 import { HINTS_EN } from '../dev/hints.en';
 import { HINTS_ES } from '../dev/hints.es';
 import { colorName, colorNameParts } from '../src/core/colorinfo';
@@ -13,7 +19,7 @@ const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort
 const CYRILLIC = /[А-Яа-яЁё]/;
 
 describe('interface dictionaries', () => {
-  for (const [name, d] of [['en', en], ['es', es]] as const) {
+  for (const [name, d] of [['en', en], ['es', es], ['tr', tr], ['de', de]] as const) {
     it(`${name}: same keys and placeholders as ru, no Russian left`, () => {
       expect(Object.keys(d).sort()).toEqual(Object.keys(ru).sort());
       for (const k of Object.keys(ru) as Array<keyof typeof ru>) {
@@ -24,14 +30,41 @@ describe('interface dictionaries', () => {
     });
   }
 
-  it('hints: every RU hint has EN and ES, without Russian', async () => {
+  it('hints: every RU hint has EN, ES, TR and DE, without Russian', async () => {
     const r = await ruHints();
-    for (const [name, h] of [['en', HINTS_EN], ['es', HINTS_ES]] as const) {
+    for (const [name, h] of [['en', HINTS_EN], ['es', HINTS_ES], ['tr', HINTS_TR], ['de', HINTS_DE]] as const) {
       expect(Object.keys(h).sort()).toEqual(Object.keys(r).sort());
       for (const [k, [title, text]] of Object.entries(h)) {
         expect(title && text, `${name} ${k}`).toBeTruthy();
         expect(CYRILLIC.test(title + text), `${name} ${k}`).toBe(false);
       }
+    }
+  });
+
+  it('Turkish and German are translations, not English under another name; print and tone texts are complete', () => {
+    for (const d of [tr, de]) {
+      const same = (Object.keys(en) as Array<keyof typeof en>).filter((k) => d[k] === en[k] && /[a-z]{4,} [a-z]{4,}/i.test(en[k]));
+      expect(same).toEqual([]);
+    }
+    for (const table of [PRINT_STRINGS, TONE_STRINGS]) {
+      for (const d of [table.tr, table.de]) {
+        expect(Object.keys(d).sort()).toEqual(Object.keys(table.ru).sort());
+        for (const [k, v] of Object.entries(d)) expect(holes(v), k).toBe(holes((table.ru as Record<string, string>)[k]));
+      }
+    }
+  });
+
+  it('the iOS shell lists and translates every interface language', async () => {
+    const { readFileSync } = await import('node:fs');
+    const app = new URL('../ios/App/App/', import.meta.url);
+    const plist = readFileSync(new URL('Info.plist', app), 'utf8');
+    const project = readFileSync(new URL('../App.xcodeproj/project.pbxproj', app), 'utf8');
+    const listed = plist.split('<key>CFBundleLocalizations</key>')[1].split('</array>')[0];
+    const keys = (s: string) => [...s.matchAll(/^"(\w+)" = ".+";$/gm)].map((m) => m[1]).sort();
+    for (const lang of ['en', 'ru', 'es', 'tr', 'de']) {
+      expect(listed).toContain(`<string>${lang}</string>`);
+      expect(project).toContain(`path = ${lang}.lproj/InfoPlist.strings`);
+      expect(keys(readFileSync(new URL(`${lang}.lproj/InfoPlist.strings`, app), 'utf8'))).toEqual(['NSCameraUsageDescription', 'NSPhotoLibraryAddUsageDescription']);
     }
   });
 

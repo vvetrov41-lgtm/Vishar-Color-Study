@@ -1,7 +1,9 @@
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { isNative } from './native';
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// The iOS shell ships the files inside the app, so it needs no offline cache.
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative()) {
   // A new version takes over as soon as it is installed (skipWaiting + claim): reload once so
   // the page runs it too, instead of the old code until the next launch. Not on first install.
   const hadController = !!navigator.serviceWorker.controller;

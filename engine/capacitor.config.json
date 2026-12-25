@@ -1,0 +1,6 @@
+{
+  "appId": "com.vishartattoo.colorstudy",
+  "appName": "Color Study",
+  "webDir": "dist-ios",
+  "ios": { "contentInset": "never", "backgroundColor": "#0d0d0e" }
+}
