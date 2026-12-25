@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { APP_NAME } from '../src/core/appname';
   // Help sheet: a native <dialog> with the five sections; the one for the current screen is open.
   // Esc and the backdrop close it through onclose(); the opener gets focus back when it unmounts.
   import { i18n, t } from './i18n.svelte';
@@ -84,7 +85,7 @@
     {/each}
     <footer class="about">
       <picture><source srcset="wordmark-white.webp" media="(prefers-color-scheme: dark)" /><img src="wordmark-black.webp" alt="Vishar" width="900" height="600" loading="lazy" /></picture>
-      <p>Color Study · {t('about.version')} {__ENGINE_VERSION__}</p>
+      <p>{APP_NAME} · {t('about.version')} {__ENGINE_VERSION__}</p>
       <p>{t('start.private')}</p>
     </footer>
   </div>

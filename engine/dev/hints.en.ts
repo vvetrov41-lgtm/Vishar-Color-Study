@@ -12,7 +12,7 @@ export const HINTS_EN: Record<HintKey, [string, string]> = {
   sampleSize: ['Sample size', 'How many pixels the pipette averages. 1 px gives the exact pixel, but on a noisy photo the colour jumps. 5×5 fits almost always.'],
 
   'values.levels': ['Levels', 'How many tones from light to dark the photo is split into. 3–5 levels show the big masses, 9 and more suit detailed tonal work.'],
-  'values.scale': ['Scale', 'L* measures lightness the way the eye sees it. luma is the video brightness formula, the one the original Color Study uses. The difference shows on saturated blues and yellows.'],
+  'values.scale': ['Scale', 'L* measures lightness the way the eye sees it. luma is the video brightness formula. The difference shows on saturated blues and yellows.'],
   'values.method': ['Thresholds', 'How the borders between levels are placed. k-means adapts them to the photo, √count keeps small dark areas from getting lost, «equal» cuts the scale into equal pieces.'],
   'values.brightness': ['Brightness', 'Moves all borders lighter or darker. Useful when the dark level has eaten too much.'],
   'values.showHue': ['Show Hue', 'Paints each level in the average colour of that area instead of grey. You see lightness and colour at once.'],

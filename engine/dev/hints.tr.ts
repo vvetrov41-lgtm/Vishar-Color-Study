@@ -12,7 +12,7 @@ export const HINTS_TR: Record<HintKey, [string, string]> = {
   sampleSize: ['Örnek boyutu', 'Damlalığın kaç pikselin ortalamasını aldığı. 1 px tam pikseli verir ama gürültülü fotoğrafta renk zıplar. 5×5 neredeyse her zaman uygundur.'],
 
   'values.levels': ['Seviyeler', 'Fotoğrafın açıktan koyuya kaç tona bölüneceği. 3–5 seviye büyük kütleleri gösterir, 9 ve üstü ayrıntılı ton çalışmasına uygundur.'],
-  'values.scale': ['Ölçek', 'L* açıklığı gözün gördüğü gibi ölçer. luma, orijinal Color Study’nin kullandığı video parlaklık formülüdür. Fark doygun mavi ve sarılarda görülür.'],
+  'values.scale': ['Ölçek', 'L* açıklığı gözün gördüğü gibi ölçer. luma ise video parlaklık formülüdür. Fark doygun mavi ve sarılarda görülür.'],
   'values.method': ['Eşikler', 'Seviyeler arasındaki sınırların nasıl konulacağı. k-means fotoğrafa uyarlar, √count küçük koyu alanların kaybolmasını önler, «eşit» ölçeği eşit parçalara böler.'],
   'values.brightness': ['Parlaklık', 'Tüm sınırları açığa ya da koyuya kaydırır. Koyu seviye fazla yer yediyse işe yarar.'],
   'values.showHue': ['Rengi göster', 'Her seviyeyi gri yerine o alanın ortalama rengine boyar. Açıklığı ve rengi birlikte görürsün.'],
