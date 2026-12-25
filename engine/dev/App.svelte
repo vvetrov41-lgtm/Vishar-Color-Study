@@ -1047,8 +1047,9 @@
       ro.observe(box);
       void restoreDraft();
       void c.onProgress((share) => { progress = share < 1 ? share : 0; progressEvents++; });
-      // Hooks for scripts/gpu-parity.mjs (headless Chromium).
-      Object.assign(window, {
+      // Hooks for the browser check scripts. They can change and delete projects, so the App Store
+      // build does not have them.
+      if (!IOS_BUILD) Object.assign(window, {
         __engineDev: {
           selftest: async () => { await runSelftest(); return $state.snapshot(parity); },
           open: async (url: string) => { await openSample(url, url); return report(); },
