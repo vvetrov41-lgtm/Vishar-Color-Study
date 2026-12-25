@@ -20,6 +20,7 @@ const SCREENS = [
   ['se', 320, 568, {}],
   ['phone', 390, 844, { top: 47, bottom: 34 }],
   ['wide', 844, 390, { left: 47, right: 47, bottom: 21 }],
+  ['se-wide', 568, 320, {}],
 ];
 
 try {
@@ -71,6 +72,15 @@ try {
       await open();
       check(await inside() && await tab('edit').getAttribute('aria-current') === 'page', `${lang} ${name}: the tab opens the editor, «Cancel» and «Done» are reachable`);
       await page.screenshot({ path: `${OUT}/${lang}-${name}-editor.png` });
+      // The colour sliders, with their values, fit the panel without sideways scrolling.
+      await page.locator('.editor .tabs button').nth(1).click();
+      const over = await page.evaluate(() => {
+        const p = document.querySelector('.editor .panel'), r = p.getBoundingClientRect();
+        return Math.max(p.scrollWidth - p.clientWidth, ...[...p.querySelectorAll('.slider .val, .slider input')].map((n) => n.getBoundingClientRect().right - r.right));
+      });
+      check(over <= 0.5, `${lang} ${name}: adjustment sliders fit the panel (overflow ${over})`);
+      await page.screenshot({ path: `${OUT}/${lang}-${name}-adjust.png` });
+      await page.locator('.editor .tabs button').nth(0).click();
       await page.locator('.editor .row button').nth(1).click(); // turn, then throw it away
       await page.locator('.editor .bar button').first().click();
       await settle();
