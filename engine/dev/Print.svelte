@@ -195,6 +195,22 @@
     const [a, b] = [...pointers.values()];
     return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
   };
+  function fits(cm: number) {
+    try { planSheets(s, cm * 10, (cm * 10 * frame[1]) / frame[0], ruler); return true; } catch { return false; }
+  }
+  /** Forgets every finger and whatever they were doing; nothing is stored. */
+  function release() {
+    pointers.clear();
+    gesture = null;
+    drag = null;
+    pinch = null;
+    frozen = null;
+  }
+  /** A capture taken away without pointerup: treated as a cancel. */
+  function lost(e: PointerEvent) {
+    // Touch first captures the shape under the finger; only the picture's own loss counts.
+    if (e.target === svg && pointers.has(e.pointerId)) release();
+  }
   function down(e: PointerEvent) {
     if (e.button > 0 || !svg) return;
     svg.setPointerCapture(e.pointerId);
@@ -230,7 +246,9 @@
       // Two fingers resting do not round a typed width.
       if (!g.moved && Math.abs(d - g.d) < 8) return;
       g.moved = true;
-      pinch = { cm: Math.min(200, Math.max(1, Math.round((g.cm * d * 2) / g.d) / 2)), from: g.cm };
+      const cm = Math.min(200, Math.max(1, Math.round((g.cm * d * 2) / g.d) / 2));
+      // A size with more sheets than the layout allows is not taken: the last one that fits stays.
+      if (fits(cm)) pinch = { cm, from: g.cm };
     } else if (g.t === 'pan') {
       cam = { z: cam.z, dx: g.dx - (e.clientX - g.x) / scale, dy: g.dy - (e.clientY - g.y) / scale };
     } else {
@@ -263,7 +281,8 @@
     const el = svg;
     if (!el) return;
     el.addEventListener('wheel', wheel, { passive: false });
-    return () => el.removeEventListener('wheel', wheel);
+    // If the picture goes away under the fingers, their up events never arrive.
+    return () => { el.removeEventListener('wheel', wheel); untrack(release); };
   });
 
   // --- export
@@ -344,7 +363,7 @@
   {#if url && planned}
     <!-- The frames inside are the focusable controls; the pointer handlers sit on the whole picture. -->
     <svg bind:this={svg} viewBox="{box.x} {box.y} {box.w} {box.h}" role="group" aria-label={tp('stage')}
-      onpointerdown={down} onpointermove={motion} onpointerup={up} onpointercancel={up}>
+      onpointerdown={down} onpointermove={motion} onpointerup={up} onpointercancel={up} onlostpointercapture={lost}>
       <image href={url} x="0" y="0" width={widthMm} height={heightMm} preserveAspectRatio="none" />
       <mask id="{uid}-dim" maskUnits="userSpaceOnUse" x={box.x - box.w} y={box.y - box.h} width={box.w * 3} height={box.h * 3}>
         <rect x={box.x - box.w} y={box.y - box.h} width={box.w * 3} height={box.h * 3} fill="#fff" />

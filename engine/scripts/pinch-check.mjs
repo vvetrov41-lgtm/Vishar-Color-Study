@@ -100,6 +100,94 @@ try {
     `the artwork in the PDF measures ${sheet?.w.toFixed(1)} × ${sheet?.h.toFixed(1)} mm (wanted ${set * 10} × ${set * 7.5})`);
   check(errors.length === 0, `no page errors ${errors.join(' | ')}`);
   await ctx.close();
+
+  // A pinch past the sheet limit (MAX_SHEETS): a 1:20 artwork reaches 200 sheets well before 200 cm.
+  const long = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', acceptDownloads: true });
+  await long.addInitScript(() => { try { localStorage.setItem('vishar.lang', 'en'); } catch {} });
+  const p = await long.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto(`http://localhost:${PORT}/`);
+  await p.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+  const png = await p.evaluate(() => {
+    const c = Object.assign(document.createElement('canvas'), { width: 200, height: 4000 }), g = c.getContext('2d');
+    g.fillStyle = '#e8e0d0'; g.fillRect(0, 0, 200, 4000); g.fillStyle = '#222';
+    for (let y = 0; y < 4000; y += 200) g.fillRect(20, y + 20, 160, 100);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await p.locator('#photo-input').setInputFiles({ name: 'long.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await p.waitForTimeout(2000);
+  await p.locator('.modes button').nth(4).click();
+  const s = p.locator('.print-stage > svg');
+  await s.waitFor({ timeout: 30000 });
+  await p.waitForTimeout(500);
+  const field = p.locator('.print-panel input[type=number]').first();
+  const cm = async () => Number(await field.inputValue());
+  const count = () => p.locator('.print-stage .sheet').count();
+  const b = await s.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+  const c2 = await long.newCDPSession(p);
+  const fingers = async (type, ...xs) => {
+    await c2.send('Input.dispatchTouchEvent', { type, touchPoints: xs.map(([px, id]) => ({ x: px, y, id })) });
+    await p.waitForTimeout(80);
+  };
+  const huge = async () => {
+    await fingers('touchStart', [x - 10, 1]);
+    await fingers('touchStart', [x - 10, 1], [x + 10, 2]);
+    for (const d of [60, 100, 140, 200, 260, 340]) await fingers('touchMove', [x - d / 2, 1], [x + d / 2, 2]);
+  };
+  const first = await cm();
+
+  await huge();
+  const held = { mounted: await s.count(), sheets: await count(), cm: await cm() };
+  check(held.mounted === 1 && held.sheets > 0 && held.sheets <= 200 && held.cm > first && held.cm < 170,
+    `past the limit the picture stays with the last width that fits ${JSON.stringify(held)}`);
+  if (held.mounted) {
+    await fingers('touchEnd');
+    await p.waitForTimeout(400);
+    check(await cm() === held.cm && await p.locator('.print-stage .sizing').count() === 0, `lifting keeps ${held.cm} cm`);
+
+    const type = async (v) => { await field.fill(String(v)); await field.press('Enter'); await p.waitForTimeout(500); };
+    await type(10);
+    await huge();
+    await fingers('touchCancel');
+    await p.waitForTimeout(400);
+    check(await cm() === 10 && await p.locator('.print-stage .sizing').count() === 0, 'a cancel after the limit returns to the typed width');
+
+    // The capture is taken away mid-gesture: same as a cancel, nothing left behind.
+    await fingers('touchStart', [x - 30, 1]);
+    await fingers('touchStart', [x - 30, 1], [x + 30, 2]);
+    await s.evaluate((el) => {
+      window.__ids = [];
+      el.addEventListener('pointermove', (e) => window.__ids.push(e.pointerId));
+    });
+    await fingers('touchMove', [x - 60, 1], [x + 60, 2]);
+    await s.evaluate((el) => { for (const id of new Set(window.__ids)) if (el.hasPointerCapture(id)) el.releasePointerCapture(id); });
+    await fingers('touchMove', [x - 70, 1], [x + 70, 2]);
+    check(await cm() === 10 && await p.locator('.print-stage .sizing').count() === 0, `losing the capture drops the pinch (${await cm()} cm)`);
+    await fingers('touchEnd');
+    await p.waitForTimeout(400);
+
+    await p.getByRole('button', { name: 'One sheet', exact: true }).click();
+    await p.waitForTimeout(400);
+    const pos = () => p.locator('.print-stage .sheet rect.edge').first().evaluate((r) => `${r.getAttribute('x')},${r.getAttribute('y')}`);
+    const at = await pos();
+    await fingers('touchStart', [x, 1]);
+    for (let k = 1; k <= 5; k++) {
+      await c2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + k * 14, id: 1 }] });
+      await p.waitForTimeout(60);
+    }
+    await fingers('touchEnd');
+    await p.waitForTimeout(400);
+    check(await pos() !== at && await cm() === 10, 'afterwards one finger drags the sheet');
+
+    await p.getByRole('button', { name: 'All sheets', exact: true }).click();
+    await p.waitForTimeout(400);
+    const [file] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: /PDF/ }).click()]);
+    const widths = [...readFileSync(await file.path()).toString('latin1').matchAll(/([\d.]+) 0 0 [\d.]+ -?[\d.]+ -?[\d.]+ cm\s*\/\w+ Do/g)].map((m) => (Number(m[1]) * 25.4) / 72);
+    check(file.suggestedFilename() === 'vishar-a4-10cm.pdf' && widths.length > 1 && Math.abs(widths[0] - 100) < 0.6,
+      `then the PDF is 10 cm wide (${file.suggestedFilename()}, ${widths[0]?.toFixed(1)} mm)`);
+  }
+  check(errors.length === 0, `long artwork: no page errors ${errors.join(' | ')}`);
+  await long.close();
 } finally {
   await browser.close();
   server.kill();
