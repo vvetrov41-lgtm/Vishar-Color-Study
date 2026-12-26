@@ -203,7 +203,8 @@ describe('pigments', () => {
       }
       expect(Math.abs(pure / mix.index.length - ink.pure)).toBeLessThan(0.002);
       expect(Math.abs(part / mix.index.length - ink.mixed)).toBeLessThan(0.01);
-      if (!pure) expect(own).toEqual(mix.rgba);
+      // Never alone: nothing stays coloured.
+      if (!pure) expect(own.some((v, i) => i % 4 === 0 && v !== own[i + 2])).toBe(false);
     });
   });
 

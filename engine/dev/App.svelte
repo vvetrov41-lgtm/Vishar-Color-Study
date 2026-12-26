@@ -990,6 +990,14 @@
     vs.tattoo.pigments.focus = vs.tattoo.pigments.focus === k ? -1 : k;
     vs.tattoo.pigments.focusMix = false;
   }
+  /** Colour pigments of the view on screen, for the notes next to their two sliders. */
+  const pigs = $derived.by(() => { const p = last?.stats.tattoo?.pigments; return p && 'inks' in p ? p : null; });
+  const oneNeutral = $derived(!!pigs && vs.tattoo.pigments.maxInks === 1 && pigs.inks.length === 1 && (() => { const l = inkById(pigs.inks[0].id)?.lab; return !!l && Math.hypot(l[1], l[2]) < 10; })());
+  /** Inks put in by hand are all used, whatever the limit; one left out stays out. */
+  const forcedInks = $derived(vs.tattoo.pigments.include.filter((id) => !vs.tattoo.pigments.excluded.includes(id)).length);
+  let missList = $state<HTMLParagraphElement>();
+  // Nothing left to highlight: back to the whole design.
+  $effect(() => { if (vs.tattoo.pigments.focus === -3 && pigs && !pigs.farShare) vs.tattoo.pigments.focus = -1; });
   /** Share of the design in whole percent; a small but real part is never shown as 0. */
   const inkPct = (v: number) => (v > 0 && v < 0.005 ? '<1%' : `${Math.round(v * 100)}%`);
   // The focus is a place in the ink list: when the list changes, it would point at another ink.
@@ -2207,7 +2215,30 @@
             </select>
           </label>
           <label class="row"><span>{t('pig.max')} {@render i('pig.max')}</span> <b>{pg.maxInks}</b><input type="range" min="1" max="16" bind:value={vs.tattoo.pigments.maxInks} /></label>
+          {#if pg.maxInks === 1 && !forcedInks}
+            <div class="row">
+              <span>{t('pig.one')}</span>
+              <div class="seg" role="group" aria-label={t('pig.one')} data-testid="pig-one">
+                <button class:active={pg.keepHue !== false} aria-pressed={pg.keepHue !== false} onclick={() => (vs.tattoo.pigments.keepHue = true)}>{t('pig.oneHue')}</button>
+                <button class:active={pg.keepHue === false} aria-pressed={pg.keepHue === false} onclick={() => (vs.tattoo.pigments.keepHue = false)}>{t('pig.oneExact')}</button>
+              </div>
+            </div>
+            {#if !forcedInks && pg.keepHue !== false && pigs && !oneNeutral}<p class="muted">{t('pig.oneNote')}</p>{/if}
+          {/if}
+          {#if pigs && pigs.inks.length > pg.maxInks}<p class="muted" data-testid="pig-over" role="status">{t('pig.overLimit', { n: pigs.inks.length, m: pg.maxInks })}</p>{/if}
+          {#if pigs && pigs.lostColor >= 0.05}
+            <p class="muted" data-testid="pig-lost" role="status">{t('pig.lost', { p: inkPct(pigs.lostColor) })} {oneNeutral && pg.keepHue === false ? t('pig.lostOne') : ''} {pg.maxInks < 16 ? t('pig.lostMore') : ''}</p>
+          {/if}
           <label class="row"><span>{t('pig.far')} {@render i('pig.far')}</span> <b>{pg.farDE}</b><input type="range" min="3" max="25" bind:value={vs.tattoo.pigments.farDE} /></label>
+          {#if pigs}
+            <div class="row" data-testid="pig-far">
+              <p class="muted" role="status">{pigs.farShare ? t('pig.farCount', { p: inkPct(pigs.farShare) }) : t('pig.farNone')}</p>
+              {#if pigs.farShare}
+                <button class:active={pg.focus === -3} aria-pressed={pg.focus === -3} onclick={() => focusPigment(-3)}>{t('pig.farShow')}</button>
+                {#if pigs.misses.length}<button onclick={() => missList?.scrollIntoView({ block: 'start' })}>{t('pig.farList')}</button>{/if}
+              {/if}
+            </div>
+          {/if}
         {:else}
           <label class="row"><span>{t('pig.series')} {@render i('pig.series')}</span>
             <select value={pg.series} onchange={(e) => setSeries(+(e.currentTarget as HTMLSelectElement).value)}>
@@ -2336,17 +2367,22 @@
               <button class="inkrow" class:on={vs.tattoo.pigments.focus === j} aria-pressed={vs.tattoo.pigments.focus === j} onclick={() => focusPigment(j)}><span class="dot" style="background: {k.hex}"></span><span>{k.name} <span class="muted">· {k.line} · {k.mixed ? t('pig.pureMix', { pure: inkPct(k.pure), mix: inkPct(k.mixed) }) : inkPct(k.pure)}{k.conf === 'm' ? '' : ` · ${t('pig.fromBottle')}`}{vs.tattoo.pigments.include.includes(k.id) ? ` · ${t('pig.yourChoice')}` : ''}</span></span></button>
               <button class="alt" class:active={altFor === k.id} onclick={() => (altFor = altFor === k.id ? null : k.id)} aria-label={t('pig.alternatives')} title={t('pig.alternatives')}>⇄</button>
             </div>
-            {#if vs.tattoo.pigments.focus === j && k.mixes.length}
+            {#if vs.tattoo.pigments.focus === j}
               {@const mix = !!vs.tattoo.pigments.focusMix}
               <div class="alts inkmix">
-                <div class="seg">
-                  <button class:active={!mix} aria-pressed={!mix} onclick={() => (vs.tattoo.pigments.focusMix = false)}>{t('pig.onlyPure')}</button>
-                  <button class:active={mix} aria-pressed={mix} onclick={() => (vs.tattoo.pigments.focusMix = true)}>{t('pig.withMixes')}</button>
-                </div>
-                <p class="muted">{mix ? t('pig.mixShown') : k.pure ? t('pig.pureShown') : t('pig.pureNone')}</p>
-                {#each k.mixes as x}
-                  <div class="inkrow mixrow"><span class="shades" role="img" aria-label={t('pig.mixColours', { list: x.shades.join(', ') })}>{#each x.shades as c}<span class="dot" style="background: {c}"></span>{/each}</span><span>+ {pr.inks[x.with]?.name} <span class="muted">· {t('pig.ofDesign', { p: inkPct(x.share) })}</span></span></div>
-                {/each}
+                <div class="inkrow mixrow"><span class="shades"><span class="dot" style="background: {k.hex}"></span></span><span>{t('pig.bottle')}</span></div>
+                <div class="inkrow mixrow" data-testid="ink-pure"><span class="shades" role="img" aria-label={t('pig.mixColours', { list: k.pureShades.join(', ') || '—' })}>{#each k.pureShades as c}<span class="dot" style="background: {c}"></span>{/each}</span><span>{t('pig.tonesPure')} <span class="muted">· {k.pure ? t('pig.ofDesign', { p: inkPct(k.pure) }) : t('pig.tonesNone')}</span></span></div>
+                <p class="muted">{t('pig.tonesNote')}</p>
+                {#if k.mixes.length}
+                  <div class="seg">
+                    <button class:active={!mix} aria-pressed={!mix} onclick={() => (vs.tattoo.pigments.focusMix = false)}>{t('pig.onlyPure')}</button>
+                    <button class:active={mix} aria-pressed={mix} onclick={() => (vs.tattoo.pigments.focusMix = true)}>{t('pig.withMixes')}</button>
+                  </div>
+                  <p class="muted">{mix ? t('pig.mixShown') : k.pure ? t('pig.pureShown') : t('pig.pureNone')}</p>
+                  {#each k.mixes as x}
+                    <div class="inkrow mixrow"><span class="shades" role="img" aria-label={t('pig.mixColours', { list: x.shades.join(', ') })}>{#each x.shades as c}<span class="dot" style="background: {c}"></span>{/each}</span><span>+ {pr.inks[x.with]?.name} <span class="muted">· {t('pig.ofDesign', { p: inkPct(x.share) })}</span></span></div>
+                  {/each}
+                {/if}
               </div>
             {/if}
             {#if altFor === k.id}
@@ -2371,10 +2407,10 @@
           <button class="inkrow" class:on={vs.tattoo.pigments.focus === -2} aria-pressed={vs.tattoo.pigments.focus === -2} onclick={() => focusPigment(-2)}><span class="dot" style="background: {vs.tattoo.skin.use ? `rgb(${skinRgb(vs.tattoo.skin).join(',')})` : '#F5F3EF'}"></span><span>{t('pig.bareSkin')} <span class="muted">· {Math.round(pr.skinShare * 100)}%</span></span></button>
         </div>
         {#if pr.misses.length}
-          <p class="muted">{t('pig.missesTitle', { de: vs.tattoo.pigments.farDE })}</p>
+          <p class="muted" bind:this={missList}>{t('pig.missesTitle', { de: vs.tattoo.pigments.farDE })}</p>
           <div class="pairs">
             {#each pr.misses as m}
-              <div class="row weak"><span class="dot" style="background: {m.hex}"></span><span class="dot" style="background: {m.nearestHex}"></span><span>{t('pig.miss', { p: Math.round(m.share * 100), name: m.nearest, de: m.nearestDE })}{m.usedDE > m.nearestDE + 0.5 ? ` ${t('pig.missAdd', { de: m.usedDE })}` : ''}</span></div>
+              <div class="row weak"><span class="dot" style="background: {m.hex}"></span><span class="dot" style="background: {m.nearestHex}"></span><span>{t('pig.miss', { p: inkPct(m.share).replace('%', ''), name: m.nearest, de: m.nearestDE })}{m.usedDE > m.nearestDE + 0.5 ? ` ${t('pig.missAdd', { de: m.usedDE })}` : ''}</span></div>
             {/each}
           </div>
         {/if}
@@ -3075,6 +3111,7 @@
   .inkline { display: flex; gap: 6px; align-items: stretch; }
   .inkline .inkrow { flex: 1; }
   .inkmix .muted { margin: 6px 0; }
+  .mixrow { box-sizing: border-box; }
   .shades { display: flex; flex: none; }
   .shades .dot + .dot { margin-left: -8px; }
   .alt { margin: 4px 0; padding: 0 12px; font-size: 16px; }

@@ -116,7 +116,7 @@ export interface TattooStats {
   tool: TattooParams['tool'];
   ms: number;
   contrast?: { pairs: ContrastPair[]; weakPairs: number; weakShare: number; colors: number };
-  pigments?: { inks: UsedInk[]; skinShare: number; misses: MissColor[]; meanDE: number; colors: number } | { tones: number[]; shares: number[]; skinShare: number; colors: number };
+  pigments?: { inks: UsedInk[]; skinShare: number; misses: MissColor[]; farShare: number; lostColor: number; meanDE: number; colors: number } | { tones: number[]; shares: number[]; skinShare: number; colors: number };
   lines?: { pxPerMm: number; inkShare: number; thinShare: number; gapShare: number; lowResolution: boolean };
   distance?: { blurPx: number; iou: number; figure: FigureGround };
   spread?: { spreadPx: number; blurPx: number };

@@ -67,7 +67,7 @@ class Engine {
   // The design calibrated for the chosen skin tone, per smoothing level (only the current calibration).
   private calibrated = new Map<Smoothing, { key: string; px: Uint8Array; lab8: Uint8Array }>();
   /** Pigments before a focus is applied: the per-pixel index lets a tap find its pigment. */
-  private pig: { key: string; rgba: Uint8ClampedArray; index: Int8Array; index2?: Int8Array; stats: NonNullable<TattooStats['pigments']>; ms: number } | null = null;
+  private pig: { key: string; rgba: Uint8ClampedArray; index: Int8Array; index2?: Int8Array; far?: Uint8Array; stats: NonNullable<TattooStats['pigments']>; ms: number } | null = null;
   private uploaded = '';
   /** The opened file, kept for full-resolution exports (the pixels are not kept). */
   private source: Blob | null = null;
@@ -179,12 +179,19 @@ class Engine {
           this.pig = { key: pkey, rgba: res.rgba, index: res.index, stats: { tones: [...pg.tonesL], shares: res.shares, skinShare: res.skinShare, colors }, ms: now() - tp };
         } else {
           const res = pigmentMap(src, w, h, pg, shift);
-          this.pig = { key: pkey, rgba: res.rgba, index: res.index, index2: res.index2, stats: { inks: res.inks, skinShare: res.skinShare, misses: res.misses, meanDE: res.meanDE, colors }, ms: now() - tp };
+          this.pig = { key: pkey, rgba: res.rgba, index: res.index, index2: res.index2, far: res.far, stats: { inks: res.inks, skinShare: res.skinShare, misses: res.misses, farShare: res.farShare, lostColor: res.lostColor, meanDE: res.meanDE, colors }, ms: now() - tp };
         }
       }
-      rgba = pg.focus === -1 ? this.pig.rgba : focusOn(this.pig.rgba, this.pig.index, pg.focus, this.pig.index2, pg.focusMix);
-      if (onTone) rgba = onSkin(rgba, n, onTone);
+      rgba = pg.focus === -1 ? this.pig.rgba : focusOn(this.pig.rgba, this.pig.index, pg.focus, this.pig.index2, pg.focusMix, this.pig.far);
       stats.pigments = this.pig.stats;
+      if (onTone) {
+        rgba = onSkin(rgba, n, onTone);
+        // The listed tones are the ones on screen, so they go onto the same skin.
+        if ('inks' in stats.pigments) {
+          const skin = (h: string) => { const v = parseInt(h.slice(1), 16), c = onSkin([v >> 16, (v >> 8) & 255, v & 255, 255], 1, onTone); return '#' + [c[0], c[1], c[2]].map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase(); };
+          stats.pigments = { ...stats.pigments, inks: stats.pigments.inks.map((k) => ({ ...k, pureShades: k.pureShades.map(skin), mixes: k.mixes.map((x) => ({ ...x, shades: x.shades.map(skin) })) })) };
+        }
+      }
     } else if (t.tool === 'design') {
       // The design as it is (taken into work, or its skin version): nothing simplified.
       rgba = new Uint8ClampedArray(this.design(lv, t).px);
