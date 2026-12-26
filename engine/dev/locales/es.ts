@@ -384,8 +384,6 @@ export const es: Record<keyof typeof ru, string> = {
   'mix.fromAll': 'Mezcla con la gama',
   'pick.retry': 'Reintentar',
   'pick.hint': 'Toca otro punto de la foto y la lista se actualiza.',
-  'pick.artSub': 'Acrílico, óleo, acuarela y más',
-  'pick.inkSub': 'Tintas listas por marca',
   'pick.type': 'Material: {m}',
   'pick.art': 'Pinturas artísticas',
   'pick.ink': 'Tintas de tatuaje',

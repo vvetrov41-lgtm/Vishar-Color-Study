@@ -384,8 +384,6 @@ export const tr: Record<keyof typeof ru, string> = {
   'mix.fromAll': 'Seriden karışım',
   'pick.retry': 'Tekrar dene',
   'pick.hint': 'Fotoğrafta başka bir noktaya dokun, liste güncellenir.',
-  'pick.artSub': 'Akrilik, yağlı boya, suluboya ve diğerleri',
-  'pick.inkSub': 'Markalara göre hazır boyalar',
   'pick.type': 'Malzeme: {m}',
   'pick.art': 'Resim boyaları',
   'pick.ink': 'Dövme boyaları',

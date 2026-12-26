@@ -384,8 +384,6 @@ export const de: Record<keyof typeof ru, string> = {
   'mix.fromAll': 'Aus der Reihe mischen',
   'pick.retry': 'Erneut versuchen',
   'pick.hint': 'Tippe auf eine andere Stelle im Foto, dann aktualisiert sich die Liste.',
-  'pick.artSub': 'Acryl, Öl, Aquarell und mehr',
-  'pick.inkSub': 'Fertige Farben nach Marke',
   'pick.type': 'Material: {m}',
   'pick.art': 'Künstlerfarben',
   'pick.ink': 'Tattoofarben',

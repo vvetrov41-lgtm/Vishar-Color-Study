@@ -995,13 +995,16 @@
     const btn = document.getElementById(`pick-${k}-btn`);
     if (btn && bodyBox) bodyBox.scrollTop += btn.getBoundingClientRect().top - bodyBox.getBoundingClientRect().top - 4;
   }
+  /** Counts what the user did last, so a slow first load cannot scroll over a newer action. */
+  let pickIntent = 0;
   async function togglePick(k: 'art' | 'ink') {
+    const intent = ++pickIntent;
     const btn = document.getElementById(`pick-${k}-btn`), was = btn?.getBoundingClientRect().top ?? 0;
     pickOpen[k] = !pickOpen[k];
     if (pickOpen[k]) {
       // The catalogue first: the panel cannot scroll to a list that is not there yet.
       if (k === 'art' && !artCat) await loadArtCat(true);
-      if (pickOpen[k]) await showPick(k);
+      if (intent === pickIntent && pickOpen[k]) await showPick(k);
     } else {
       await tick();
       // Closing leaves the button where the finger is.
@@ -1375,7 +1378,7 @@
   /** Each section keeps its own place in the panel until another photo is opened. */
   const scrolls = new Map<Section, number>();
   // The panel is not there while printing, so the place is taken on the way out.
-  const keepScroll = () => { if (bodyBox?.isConnected) scrolls.set(section, bodyBox.scrollTop); };
+  const keepScroll = () => { pickIntent++; if (bodyBox?.isConnected) scrolls.set(section, bodyBox.scrollTop); };
   function openSection(v: Section) {
     error = '';
     keepScroll();
@@ -2645,7 +2648,7 @@
         {/if}
       {:else if section === 'original'}
         <div data-testid="pick-art">
-          {@render pickCard('art', t('pick.art'), t('pick.artSub'))}
+          {@render pickCard('art', t('pick.art'))}
           {#if pickOpen.art}
             <div id="pick-art-body">
               <div class="pickfilters">
@@ -2670,7 +2673,7 @@
           {/if}
         </div>
         <div data-testid="pick-ink">
-          {@render pickCard('ink', t('pick.ink'), t('pick.inkSub'))}
+          {@render pickCard('ink', t('pick.ink'))}
           {#if pickOpen.ink}
             {@const list = pickInks(pickSet.inkBrand, c.lab)}
             <div id="pick-ink-body">
@@ -3017,10 +3020,10 @@
   {/if}
 {/snippet}
 
-{#snippet pickCard(k: 'art' | 'ink', title: string, sub: string)}
+{#snippet pickCard(k: 'art' | 'ink', title: string)}
   <button class="pickcard" class:open={pickOpen[k]} id="pick-{k}-btn" aria-expanded={pickOpen[k]} aria-controls={pickOpen[k] ? `pick-${k}-body` : undefined} onclick={() => togglePick(k)}>
-    <span><b>{title}</b><span class="muted">{sub}</span></span>
-    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+    <b>{title}</b>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
   </button>
 {/snippet}
 
@@ -3244,13 +3247,10 @@
   .inkmix .muted { margin: 6px 0; }
   .mixrow { box-sizing: border-box; }
   div[data-testid='pick-row'], .pickmixhead { box-sizing: border-box; }
-  .pickcard { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; margin: 8px 0 0; padding: 7px 14px; text-align: left; border: 2px solid var(--fg); border-radius: 14px; }
-  .pickcard > span { display: flex; flex-direction: column; gap: 2px; }
+  /* A plain full-width row: 44px to tap, a thin line above, no frame or margins of its own. */
+  .pickcard { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; margin: 0; padding: 4px 2px; text-align: left; color: var(--fg); background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
   .pickcard b { font-size: 16px; }
-  .pickcard .muted { font-size: 13px; }
   .pickcard svg { flex: none; }
-  .pickcard.open { background: var(--fg); color: var(--card); }
-  .pickcard.open .muted { color: inherit; opacity: 0.8; }
   .pickcard.open svg { transform: rotate(180deg); }
   /* One row while closed, so the list starts right under the card button even in a low panel. */
   .pickfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }

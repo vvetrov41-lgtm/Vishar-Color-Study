@@ -358,8 +358,6 @@ export const ko: Record<keyof typeof ru, string> = {
   'mix.fromAll': '시리즈 전체로 배합',
   'pick.retry': '다시 시도',
   'pick.hint': '사진의 다른 점을 탭하면 목록이 바뀝니다.',
-  'pick.artSub': '아크릴, 유화, 수채 등',
-  'pick.inkSub': '브랜드별 기성 잉크',
   'pick.type': '재료: {m}',
   'pick.art': '그림 물감',
   'pick.ink': '타투 잉크',

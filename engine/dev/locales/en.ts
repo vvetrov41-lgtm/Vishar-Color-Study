@@ -384,8 +384,6 @@ export const en: Record<keyof typeof ru, string> = {
   'mix.fromAll': 'Mix from the range',
   'pick.retry': 'Retry',
   'pick.hint': 'Tap another point of the photo and the list updates.',
-  'pick.artSub': 'Acrylic, oil, watercolour and more',
-  'pick.inkSub': 'Ready-made inks by brand',
   'pick.type': 'Medium: {m}',
   'pick.art': 'Art paints',
   'pick.ink': 'Tattoo inks',
