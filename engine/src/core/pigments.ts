@@ -1,7 +1,8 @@
 // Colour masses under real pigments (plan 5.2). The design is simplified to patches, then
 // every patch colour is painted with the nearest of a few pigments of one brand, chosen so
-// that the area-weighted ΔE2000 is lowest. Colours no pigment of the brand reaches closer
-// than farDE are reported with the nearest one. Black & Grey maps L* to the master's tones.
+// that the area-weighted ΔE is lowest; from two inks up, saturated colours count for more, so
+// a small set keeps the design's colour families instead of going neutral. Colours the set
+// leaves farther than farDE (ΔE2000) are reported. Black & Grey maps L* to the master's tones.
 // Catalogue colours are estimates from shop photos (except Radiant's published swatches):
 // a first approximation, never a replacement for the studio's own swatches.
 
@@ -68,7 +69,7 @@ export interface PigmentParams {
   /** Pigments the design may use, besides untouched skin. */
   maxInks: number;
   details: number;
-  /** A design colour farther than this (ΔE2000) from every pigment of the brand is reported. */
+  /** Mismatch threshold: a design colour this far (ΔE2000) or farther from its preview is reported. Changes no colour. */
   farDE: number;
   /** Ink ids the studio does not have: never chosen. */
   excluded: string[];
@@ -112,8 +113,13 @@ export interface PigmentResult {
   /** Chosen pigments with their share of the design; skin is the unpainted rest. */
   inks: UsedInk[];
   skinShare: number;
-  /** Design colours (≥ 0.5 % of the area) no pigment of the brand reaches closer than farDE. */
+  /** Groups of design colours the preview misses by farDE or more, biggest first. */
   misses: MissColor[];
+  /** Share of the design missed by farDE or more, and which pixels those are (paper left out). */
+  farShare: number;
+  far: Uint8Array;
+  /** Share of the design that is saturated and lost its hue (gone grey or to another family). */
+  lostColor: number;
   /** Area-weighted ΔE2000 between the design and its pigment version. */
   meanDE: number;
   ms: number;
@@ -145,6 +151,7 @@ export const PHOTO_SHIFT = 3;
 /** Above this many class × pigment pairs the choice uses plain Lab distance (ΔE76) to stay fast. */
 const DE2000_PAIRS = 400_000;
 const de76 = (a: Lab, b: Lab) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const chromaOf = (l: Lab) => Math.hypot(l[1], l[2]);
 
 export interface AltInk { id: string; brand: string; line: string; name: string; hex: string; conf: Confidence; dE: number }
 
@@ -264,17 +271,37 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     chosen.push(j);
     for (let k = 0; k < K; k++) best[k] = Math.min(best[k], D[k * C + j]);
   });
-  for (let step = chosen.length; step < Math.max(1, Math.round(p.maxInks)); step++) {
+  // With one ink the plain ΔE decides (often black, the lines); from two up, saturated colours
+  // weigh up to twice as much, or they all give way to the large neutral areas.
+  const limit = Math.max(1, Math.round(p.maxInks));
+  const weight = area.map((a, k) => (limit > 1 ? a * (1 + Math.min(1, chromaOf(lab[k]) / 60)) : a));
+  for (let step = chosen.length; step < limit; step++) {
     let pick = -1, gain = 0;
     for (let c = 0; c < C; c++) {
       if (chosen.includes(c)) continue;
       let g = 0;
-      for (let k = 0; k < K; k++) { const d = D[k * C + c]; if (d < best[k]) g += (best[k] - d) * area[k]; }
+      for (let k = 0; k < K; k++) { const d = D[k * C + c]; if (d < best[k]) g += (best[k] - d) * weight[k]; }
       if (g > gain) { gain = g; pick = c; }
     }
     if (pick < 0) break;
     chosen.push(pick);
     for (let k = 0; k < K; k++) best[k] = Math.min(best[k], D[k * C + pick]);
+  }
+  // The greedy order keeps early picks that later ones made redundant: try swapping each.
+  for (let pass = 0, moved = true; moved && pass < 3; pass++) {
+    moved = false;
+    for (let i = 0; i < chosen.length; i++) {
+      if (forced.has(cand[chosen[i]].id)) continue;
+      const base = Float32Array.from(skin);
+      chosen.forEach((c, j) => { if (j !== i) for (let k = 0; k < K; k++) if (D[k * C + c] < base[k]) base[k] = D[k * C + c]; });
+      const cost = (c: number) => { let t = 0; for (let k = 0; k < K; k++) t += Math.min(base[k], D[k * C + c]) * weight[k]; return t; };
+      let low = cost(chosen[i]) * (1 - 1e-6);
+      for (let c = 0; c < C; c++) {
+        if (chosen.includes(c)) continue;
+        const t = cost(c);
+        if (t < low) { low = t; chosen[i] = c; moved = true; }
+      }
+    }
   }
   // Assignment per class: −1 = skin. With blend, the best one- or two-ink mix of the chosen set.
   const asg = new Int32Array(K).fill(-1), asg2 = new Int32Array(K).fill(-1), used = new Float64Array(chosen.length);
@@ -285,8 +312,9 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     if (!blend) {
       let a = -1, d = skin[k];
       chosen.forEach((c, j) => { if (D[k * C + c] < d) { d = D[k * C + c]; a = j; } });
-      asg[k] = a; fitDE[k] = d;
+      asg[k] = a;
       const de2 = a < 0 ? deltaE2000(lab[k], SKIN) : deltaE2000(lab[k], cand[chosen[a]].lab);
+      fitDE[k] = de2;
       sumDE += de2 * area[k];
       if (a < 0) skinArea += area[k]; else used[a] += area[k];
       continue;
@@ -309,7 +337,7 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     const m = bj < 0 ? skinRgb : fromLog(S, U[chosen[bj]], ba, bj2 < 0 ? null : U[chosen[bj2]], bb);
     mixRgb[k] = m;
     const ml = srgbToLab(m[0], m[1], m[2]), de2 = deltaE2000(lab[k], ml);
-    asg[k] = bj; asg2[k] = bj2; fitDE[k] = de76(lab[k], ml);
+    asg[k] = bj; asg2[k] = bj2; fitDE[k] = de2;
     sumDE += de2 * area[k];
     if (bj < 0) skinArea += area[k]; else used[bj] += area[k];
   }
@@ -327,19 +355,35 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     const k = cls[i], a = asg[k], c = blend ? mixRgb[k] : a < 0 ? skinRgb : paint[a];
     out[j] = c[0]; out[j + 1] = c[1]; out[j + 2] = c[2]; out[j + 3] = 255;
   }
-  // Colours out of the brand's reach, biggest first.
-  const misses: MissColor[] = [];
+  // What the preview gets wrong, by ΔE2000 in both modes. A photo has thousands of colour
+  // classes, each tiny, so the misses are listed as groups of similar colours.
+  const groups = new Map<string, { area: number; rep: number }>(), missed = new Uint8Array(K);
+  let farArea = 0, lostArea = 0;
   for (let k = 0; k < K; k++) {
-    // Small patches and paper (light, almost neutral: it stays skin) are not reported.
-    if (area[k] < 0.005 * n || (lab[k][0] > 90 && Math.hypot(lab[k][1], lab[k][2]) < 10)) continue;
+    const C0 = chromaOf(lab[k]);
+    if (C0 > 25) {
+      const c = blend ? mixRgb[k] : asg[k] < 0 ? skinRgb : paint[asg[k]], m = srgbToLab(c[0], c[1], c[2]);
+      const turn = Math.abs(Math.atan2(lab[k][2], lab[k][1]) - Math.atan2(m[2], m[1])) * 180 / Math.PI;
+      if (chromaOf(m) < 0.35 * C0 || Math.min(turn, 360 - turn) > 35) lostArea += area[k];
+    }
+    // Paper (light, almost neutral: it stays skin) is not reported.
+    if ((lab[k][0] > 90 && C0 < 10) || fitDE[k] < p.farDE) continue;
+    missed[k] = 1; farArea += area[k];
+    const key = `${Math.round(lab[k][0] / 20)}:${Math.round(lab[k][1] / 30)}:${Math.round(lab[k][2] / 30)}`, g = groups.get(key);
+    if (!g) groups.set(key, { area: area[k], rep: k });
+    else { g.area += area[k]; if (area[k] > area[g.rep]) g.rep = k; }
+  }
+  const far = new Uint8Array(n);
+  for (let i = 0; i < n; i++) far[i] = missed[cls[i]];
+  const misses: MissColor[] = [...groups.values()].sort((a, b) => b.area - a.area).filter((g, i) => i < 3 || g.area >= 0.005 * n).slice(0, 8).flatMap(({ area: share, rep: k }) => {
     let c0 = -1, d0 = Infinity;
     for (let c = 0; c < C; c++) if (D[k * C + c] < d0) { d0 = D[k * C + c]; c0 = c; }
-    const usedDE = fitDE[k];
-    if (c0 >= 0 && (d0 >= p.farDE || usedDE >= p.farDE)) {
-      misses.push({ hex: hex([cols[k] >> 16, (cols[k] >> 8) & 255, cols[k] & 255]), share: round3(area[k] / n), nearest: `${cand[c0].name} (${cand[c0].line})`, nearestHex: cand[c0].hex, nearestDE: round1(d0), usedDE: round1(usedDE) });
-    }
-  }
-  misses.sort((a, b) => b.share - a.share);
+    if (c0 < 0) return [];
+    // The nearest single ink, at its best dilution when blending, measured like the preview.
+    const one = blend ? fromLog(S, U[c0], fit2(T[k], U[c0], null)[0], null, 0) : null;
+    const nearestDE = deltaE2000(lab[k], one ? srgbToLab(one[0], one[1], one[2]) : cand[c0].lab);
+    return [{ hex: hex([cols[k] >> 16, (cols[k] >> 8) & 255, cols[k] & 255]), share: round3(share / n), nearest: `${cand[c0].name} (${cand[c0].line})`, nearestHex: cand[c0].hex, nearestDE: round1(nearestDE), usedDE: round1(fitDE[k]) }];
+  });
   // Per ink: how much of the design is this ink alone, and which mixes it is part of.
   const pure = chosen.map(() => 0), pairs = new Map<number, number[]>(), m = chosen.length;
   for (let k = 0; k < K; k++) {
@@ -368,7 +412,7 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     const inMix = own.reduce((s, x) => s + x.share, 0);
     return { id: c.id, name: c.name, line: c.line, hex: c.hex, conf: c.conf, share: round3(used[j] / n), pure: pure[r] / n, mixed: inMix, mixes: own };
   });
-  return { rgba: out, index, ...(index2 ? { index2 } : {}), inks, skinShare: round3(skinArea / n), misses: misses.slice(0, 8), meanDE: round1(sumDE / n), ms: Math.round(performance.now() - t0) };
+  return { rgba: out, index, ...(index2 ? { index2 } : {}), inks, skinShare: round3(skinArea / n), misses, farShare: farArea / n, far, lostColor: lostArea / n, meanDE: round1(sumDE / n), ms: Math.round(performance.now() - t0) };
 }
 
 export interface GreyResult {
@@ -409,15 +453,15 @@ export function greyTones(rgba: ArrayLike<number>, w: number, h: number, tonesL:
 
 /**
  * One pigment or tone on the image: its pixels keep their colour, the rest fades to a pale
- * grey of its own lightness. focus −2 shows the untouched skin. With blend (index2) a pigment
+ * grey of its own lightness. focus −2 shows the untouched skin, −3 the pixels set in `far`. With blend (index2) a pigment
  * keeps only the pixels where it is alone, or with `mix` every pixel it is part of. A pigment
  * that is never alone leaves the image as it is, so no foreign colour is shown as its own.
  */
-export function focusOn(rgba: Uint8ClampedArray, index: Int8Array, focus: number, index2?: Int8Array, mix = false): Uint8ClampedArray {
+export function focusOn(rgba: Uint8ClampedArray, index: Int8Array, focus: number, index2?: Int8Array, mix = false, far?: Uint8Array): Uint8ClampedArray {
   const out = new Uint8ClampedArray(rgba.length), want = focus === -2 ? -1 : focus, blended = !!index2 && want >= 0;
   let shown = 0;
   for (let i = 0, j = 0; i < index.length; i++, j += 4) {
-    const own = blended ? (mix ? index[i] === want || index2[i] === want : index[i] === want && index2[i] < 0) : index[i] === want;
+    const own = focus === -3 ? !!far?.[i] : blended ? (mix ? index[i] === want || index2[i] === want : index[i] === want && index2[i] < 0) : index[i] === want;
     if (own) { shown++; out[j] = rgba[j]; out[j + 1] = rgba[j + 1]; out[j + 2] = rgba[j + 2]; }
     else { const y = (rgba[j] * 0.3 + rgba[j + 1] * 0.59 + rgba[j + 2] * 0.11) * 0.25 + 190; out[j] = out[j + 1] = out[j + 2] = y; }
     out[j + 3] = 255;
