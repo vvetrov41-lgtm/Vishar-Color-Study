@@ -332,6 +332,7 @@
   });
   function goMode(m: Mode | 'edit') {
     if (m === 'edit') { if (!working) { hint = null; editing = true; } return; }
+    keepScroll();
     printing = m === 'print';
     hint = null;
     setWipe(null);
@@ -1165,6 +1166,7 @@
       opened = { ...r, label, bytes: blob.size, firstFrameMs: Math.round(performance.now() - t0), stallMs: stall.max };
       last = v;
       photoGen++;
+      scrolls.clear();
       if (bodyBox) bodyBox.scrollTop = 0;
       pins = [];
       wipe = null; held = undefined;
@@ -1325,10 +1327,16 @@
 
   /** Switching sections drops what belonged to the previous one: the colour card and the loupe. */
   let bodyBox: HTMLDivElement | undefined = $state();
+  /** Each section keeps its own place in the panel until another photo is opened. */
+  const scrolls = new Map<Section, number>();
+  // The panel is not there while printing, so the place is taken on the way out.
+  const keepScroll = () => { if (bodyBox?.isConnected) scrolls.set(section, bodyBox.scrollTop); };
   function openSection(v: Section) {
     error = '';
-    if (v !== section) { current = null; picked = null; loupeAt = null; hint = null; if (bodyBox) bodyBox.scrollTop = 0; }
+    keepScroll();
+    if (v !== section) { current = null; picked = null; loupeAt = null; hint = null; }
     section = v;
+    void tick().then(() => { if (bodyBox && section === v) bodyBox.scrollTop = scrolls.get(v) ?? 0; });
     drawingInTattoo = false;
     setView(v === 'palette' ? 'original' : v);
     if (v === 'palette' && opened) {
@@ -3074,7 +3082,7 @@
   .codes button { text-align: left; font-size: 12px; font-family: ui-monospace, Menlo, monospace; }
   .codes span { display: block; color: var(--muted); font-family: -apple-system, sans-serif; font-size: 11px; }
   .seg button { padding: 6px 8px; }
-  .seg.scroll { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .seg.scroll { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; }
   .seg.scroll button { flex: none; white-space: nowrap; }
   .active { background: var(--fg); color: var(--bg); border-color: var(--fg); }
   .controls .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
@@ -3106,7 +3114,9 @@
   details.common { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
   details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
   .diag > section { border-top: 1px solid var(--line); padding: 10px 0 2px; margin-top: 10px; }
-  select { font: inherit; font-size: 14px; flex: 1; min-width: 160px; padding: 5px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  /* 16px: iOS zooms into a focused field with smaller text and stays zoomed. */
+  input[type='text'], input[type='search'] { font-size: 16px; }
+  select { font: inherit; font-size: 16px; flex: 1; min-width: 160px; padding: 5px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
   .seg { display: flex; gap: 4px; flex-wrap: wrap; }
   .minedots { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0; }
   .minesearch { width: 100%; margin: 6px 0; }
@@ -3213,7 +3223,7 @@
   .grab { display: flex; align-items: center; gap: 10px; width: 100%; border: none; border-radius: 0; background: transparent; padding: 0 14px; text-align: left; touch-action: none; }
   .grab span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .grab i { font-style: normal; color: var(--muted); }
-  .body { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px; height: min(232px, 30dvh); }
+  .body { display: flex; flex-direction: column; overflow: hidden auto; touch-action: pan-y pinch-zoom; overscroll-behavior: contain; padding: 0 12px; height: min(232px, 30dvh); }
   .body > * { flex: none; }
   .p-min .body { height: 0; }
   .p-full .body { height: 54dvh; }
