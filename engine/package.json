@@ -18,6 +18,7 @@
     "test:paper": "node scripts/paper-check.mjs",
     "test:pinch": "node scripts/pinch-check.mjs",
     "test:editor-tab": "node scripts/editor-tab-check.mjs",
+    "test:panel": "node scripts/panel-check.mjs",
     "test:editor-lock": "node scripts/editor-lock-check.mjs",
     "test:drawing": "node scripts/drawing-tattoo-check.mjs",
     "test:safearea": "node scripts/safearea-check.mjs",
