@@ -1,4 +1,5 @@
 // A small ink limit on a coloured design, and the mismatch threshold.
+import { deltaE2000 } from '../src/core/colorinfo';
 import { describe, expect, it } from 'vitest';
 import { srgbToLab } from '../src/core/color';
 import { DEFAULT_PIGMENTS, focusOn, inkById, pigmentMap, PHOTO_SHIFT, type PigmentParams } from '../src/core/pigments';
@@ -53,6 +54,11 @@ describe('pigment limit', () => {
     const black = run({ maxInks: 1, keepHue: false }).inks[0].id;
     expect(run({ maxInks: 2, include: [black] }).inks.map((i) => i.id)).toContain(black);
     expect(run({ maxInks: 4, excluded: [black] }).inks.map((i) => i.id)).not.toContain(black);
+    // Two put in with a limit of one: both are used (the panel says so); one left out still wins.
+    const other = run({ maxInks: 1 }).inks[0].id;
+    expect(other).not.toBe(black);
+    expect(run({ maxInks: 1, include: [black, other] }).inks.map((i) => i.id).sort()).toEqual([black, other].sort());
+    expect(run({ maxInks: 1, include: [black, other], excluded: [other] }).inks.map((i) => i.id)).toEqual([black]);
   });
 });
 
@@ -77,6 +83,19 @@ describe('mismatch threshold', () => {
       expect(faded).toBe(W * H - marked);
     });
   }
+  it('judges each pixel, not the colour bin it falls in', () => {
+    // Two greens of one 8×8×8 bin: the bin is painted as their mean.
+    const two = [[64, 128, 64], [71, 135, 71]], w = 20, data = new Uint8Array(w * w * 4);
+    for (let i = 0; i < w * w; i++) data.set([...two[i < w * w / 2 ? 0 : 1], 255], i * 4);
+    const map = (farDE: number) => pigmentMap(data, w, w, { ...DEFAULT_PIGMENTS, maxInks: 1, farDE }, PHOTO_SHIFT);
+    const r = map(3), de = two.map((c) => deltaE2000(srgbToLab(c[0], c[1], c[2]), srgbToLab(r.rgba[0], r.rgba[1], r.rgba[2])));
+    expect(Math.abs(de[0] - de[1])).toBeGreaterThan(0.3);
+    const cut = map((de[0] + de[1]) / 2), worse = de[0] > de[1] ? 0 : 1;
+    expect(cut.farShare).toBe(0.5);
+    expect(cut.far[0]).toBe(worse === 0 ? 1 : 0);
+    expect(cut.far[w * w - 1]).toBe(worse === 1 ? 1 : 0);
+    expect(cut.misses.map((m) => m.share)).toEqual([0.5]);
+  });
   it('is measured in ΔE2000 against the preview', () => {
     const r = run({ maxInks: 1, farDE: 10 });
     const paper = srgbToLab(245, 242, 236);

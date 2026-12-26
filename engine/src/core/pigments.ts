@@ -397,33 +397,56 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     const j = i * 4;
     sumDE += deltaE2000(srgbToLab(rgba[j], rgba[j + 1], rgba[j + 2]), srgbToLab(out[j], out[j + 1], out[j + 2]));
   }
-  // What the preview gets wrong, by ΔE2000 in both modes. A photo has thousands of colour
-  // classes, each tiny, so the misses are listed as groups of similar colours.
-  const groups = new Map<string, { area: number; rep: number }>(), missed = new Uint8Array(K);
-  let farArea = 0, lostArea = 0;
+  let lostArea = 0;
   for (let k = 0; k < K; k++) {
-    const C0 = chromaOf(lab[k]);
-    if (C0 > 25) {
-      const c = blend ? mixRgb[k] : asg[k] < 0 ? skinRgb : paint[asg[k]], m = srgbToLab(c[0], c[1], c[2]);
-      if (hueLost(lab[k], m)) lostArea += area[k];
-    }
-    // Paper (light, almost neutral: it stays skin) is not reported.
-    if ((lab[k][0] > 90 && C0 < 10) || fitDE[k] < p.farDE) continue;
-    missed[k] = 1; farArea += area[k];
-    const key = `${Math.round(lab[k][0] / 20)}:${Math.round(lab[k][1] / 30)}:${Math.round(lab[k][2] / 30)}`, g = groups.get(key);
-    if (!g) groups.set(key, { area: area[k], rep: k });
-    else { g.area += area[k]; if (area[k] > area[g.rep]) g.rep = k; }
+    if (chromaOf(lab[k]) <= 25) continue;
+    const c = blend ? mixRgb[k] : asg[k] < 0 ? skinRgb : paint[asg[k]];
+    if (hueLost(lab[k], srgbToLab(c[0], c[1], c[2]))) lostArea += area[k];
   }
-  const far = new Uint8Array(n);
-  for (let i = 0; i < n; i++) far[i] = missed[cls[i]];
-  const misses: MissColor[] = [...groups.values()].sort((a, b) => b.area - a.area).filter((g, i) => i < 3 || g.area >= 0.005 * n).slice(0, 8).flatMap(({ area: share, rep: k }) => {
-    let c0 = -1, d0 = Infinity;
-    for (let c = 0; c < C; c++) if (D[k * C + c] < d0) { d0 = D[k * C + c]; c0 = c; }
+  // What the preview gets wrong: ΔE2000 between each real pixel and what is drawn over it. A colour
+  // class can straddle the threshold, so it is not judged as a whole. A colour always lands in one
+  // class, so one answer per colour is enough. The misses are listed as groups of similar colours.
+  interface Group { id: number; n: number; r: number; g: number; b: number; de: number }
+  // A cached answer is one number: the group (0: within the threshold) above the ΔE, which stays under 256.
+  const groups = new Map<string, Group>(), list: Group[] = [], seen = new Map<number, number>(), far = new Uint8Array(n);
+  const drawn = new Map<number, Lab>();
+  let farCount = 0;
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const r = rgba[j], g = rgba[j + 1], b = rgba[j + 2], c = (r << 16) | (g << 8) | b;
+    let hit = seen.get(c);
+    if (hit === undefined) {
+      const k = cls[i];
+      let got = drawn.get(k);
+      if (!got) drawn.set(k, (got = srgbToLab(out[j], out[j + 1], out[j + 2])));
+      const want = srgbToLab(r, g, b), d = deltaE2000(want, got);
+      // Paper (light, almost neutral: it stays skin) is not reported.
+      let id = 0;
+      if (d >= p.farDE && !(want[0] > 90 && chromaOf(want) < 10)) {
+        const key = `${Math.round(want[0] / 20)}:${Math.round(want[1] / 30)}:${Math.round(want[2] / 30)}`;
+        let group = groups.get(key);
+        if (!group) { groups.set(key, (group = { id: list.length + 1, n: 0, r: 0, g: 0, b: 0, de: 0 })); list.push(group); }
+        id = group.id;
+      }
+      seen.set(c, (hit = id * 256 + d));
+    }
+    if (hit < 256) continue;
+    const group = list[Math.floor(hit / 256) - 1];
+    far[i] = 1; farCount++;
+    group.n++; group.r += r; group.g += g; group.b += b; group.de += hit % 256;
+  }
+  const misses: MissColor[] = list.sort((a, b) => b.n - a.n).filter((g, i) => i < 3 || g.n >= 0.005 * n).slice(0, 8).flatMap((g) => {
+    const mean = [g.r, g.g, g.b].map((v) => Math.round(v / g.n)) as [number, number, number], want = srgbToLab(...mean);
+    const t = blend ? logLin(...mean).map((v, k) => v - S[k]) : [];
+    let c0 = -1, d0 = Infinity, nearest: Lab = SKIN;
+    for (let c = 0; c < C; c++) {
+      let got = cand[c].lab;
+      if (blend) { const m = fromLog(S, U[c], fit2(t, U[c], null)[0], null, 0); got = srgbToLab(m[0], m[1], m[2]); }
+      const d = blend ? de76(want, got) : de(want, got);
+      if (d < d0) { d0 = d; c0 = c; nearest = got; }
+    }
     if (c0 < 0) return [];
     // The nearest single ink, at its best dilution when blending, measured like the preview.
-    const one = blend ? fromLog(S, U[c0], fit2(T[k], U[c0], null)[0], null, 0) : null;
-    const nearestDE = deltaE2000(lab[k], one ? srgbToLab(one[0], one[1], one[2]) : cand[c0].lab);
-    return [{ hex: hex([cols[k] >> 16, (cols[k] >> 8) & 255, cols[k] & 255]), share: round3(share / n), nearest: `${cand[c0].name} (${cand[c0].line})`, nearestHex: cand[c0].hex, nearestDE: round1(nearestDE), usedDE: round1(fitDE[k]) }];
+    return [{ hex: hex(mean), share: round3(g.n / n), nearest: `${cand[c0].name} (${cand[c0].line})`, nearestHex: cand[c0].hex, nearestDE: round1(deltaE2000(want, nearest)), usedDE: round1(g.de / g.n) }];
   });
   // Per ink: how much of the design is this ink alone, and which mixes it is part of.
   const pure = chosen.map(() => 0), pairs = new Map<number, number[]>(), m = chosen.length;
@@ -459,7 +482,7 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     const inMix = own.reduce((s, x) => s + x.share, 0);
     return { id: c.id, name: c.name, line: c.line, hex: c.hex, conf: c.conf, share: round3(used[j] / n), pure: pure[r] / n, mixed: inMix, pureShades: alone[r].length ? shadesOf(alone[r]) : [], mixes: own };
   });
-  return { rgba: out, index, ...(index2 ? { index2 } : {}), inks, skinShare: round3(skinArea / n), misses, farShare: farArea / n, far, lostColor: lostArea / n, meanDE: round1(sumDE / samples), ms: Math.round(performance.now() - t0) };
+  return { rgba: out, index, ...(index2 ? { index2 } : {}), inks, skinShare: round3(skinArea / n), misses, farShare: farCount / n, far, lostColor: lostArea / n, meanDE: round1(sumDE / samples), ms: Math.round(performance.now() - t0) };
 }
 
 export interface GreyResult {

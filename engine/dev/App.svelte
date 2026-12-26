@@ -993,6 +993,8 @@
   /** Colour pigments of the view on screen, for the notes next to their two sliders. */
   const pigs = $derived.by(() => { const p = last?.stats.tattoo?.pigments; return p && 'inks' in p ? p : null; });
   const oneNeutral = $derived(!!pigs && vs.tattoo.pigments.maxInks === 1 && pigs.inks.length === 1 && (() => { const l = inkById(pigs.inks[0].id)?.lab; return !!l && Math.hypot(l[1], l[2]) < 10; })());
+  /** Inks put in by hand are all used, whatever the limit; one left out stays out. */
+  const forcedInks = $derived(vs.tattoo.pigments.include.filter((id) => !vs.tattoo.pigments.excluded.includes(id)).length);
   let missList = $state<HTMLParagraphElement>();
   // Nothing left to highlight: back to the whole design.
   $effect(() => { if (vs.tattoo.pigments.focus === -3 && pigs && !pigs.farShare) vs.tattoo.pigments.focus = -1; });
@@ -2213,7 +2215,7 @@
             </select>
           </label>
           <label class="row"><span>{t('pig.max')} {@render i('pig.max')}</span> <b>{pg.maxInks}</b><input type="range" min="1" max="16" bind:value={vs.tattoo.pigments.maxInks} /></label>
-          {#if pg.maxInks === 1}
+          {#if pg.maxInks === 1 && !forcedInks}
             <div class="row">
               <span>{t('pig.one')}</span>
               <div class="seg" role="group" aria-label={t('pig.one')} data-testid="pig-one">
@@ -2221,8 +2223,9 @@
                 <button class:active={pg.keepHue === false} aria-pressed={pg.keepHue === false} onclick={() => (vs.tattoo.pigments.keepHue = false)}>{t('pig.oneExact')}</button>
               </div>
             </div>
-            {#if pg.keepHue !== false && pigs && !oneNeutral}<p class="muted">{t('pig.oneNote')}</p>{/if}
+            {#if !forcedInks && pg.keepHue !== false && pigs && !oneNeutral}<p class="muted">{t('pig.oneNote')}</p>{/if}
           {/if}
+          {#if pigs && pigs.inks.length > pg.maxInks}<p class="muted" data-testid="pig-over" role="status">{t('pig.overLimit', { n: pigs.inks.length, m: pg.maxInks })}</p>{/if}
           {#if pigs && pigs.lostColor >= 0.05}
             <p class="muted" data-testid="pig-lost" role="status">{t('pig.lost', { p: inkPct(pigs.lostColor) })} {oneNeutral && pg.keepHue === false ? t('pig.lostOne') : ''} {pg.maxInks < 16 ? t('pig.lostMore') : ''}</p>
           {/if}
