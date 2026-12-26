@@ -183,8 +183,15 @@ class Engine {
         }
       }
       rgba = pg.focus === -1 ? this.pig.rgba : focusOn(this.pig.rgba, this.pig.index, pg.focus, this.pig.index2, pg.focusMix, this.pig.far);
-      if (onTone) rgba = onSkin(rgba, n, onTone);
       stats.pigments = this.pig.stats;
+      if (onTone) {
+        rgba = onSkin(rgba, n, onTone);
+        // The listed tones are the ones on screen, so they go onto the same skin.
+        if ('inks' in stats.pigments) {
+          const skin = (h: string) => { const v = parseInt(h.slice(1), 16), c = onSkin([v >> 16, (v >> 8) & 255, v & 255, 255], 1, onTone); return '#' + [c[0], c[1], c[2]].map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase(); };
+          stats.pigments = { ...stats.pigments, inks: stats.pigments.inks.map((k) => ({ ...k, pureShades: k.pureShades.map(skin), mixes: k.mixes.map((x) => ({ ...x, shades: x.shades.map(skin) })) })) };
+        }
+      }
     } else if (t.tool === 'design') {
       // The design as it is (taken into work, or its skin version): nothing simplified.
       rgba = new Uint8ClampedArray(this.design(lv, t).px);

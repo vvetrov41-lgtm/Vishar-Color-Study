@@ -134,6 +134,7 @@ export function normalizeView(raw: unknown): ViewState {
         focusMix: bool(pg.focusMix, false),
         brand: typeof pg.brand === 'string' ? pg.brand : T.pigments.brand,
         maxInks: int(pg.maxInks, T.pigments.maxInks, 1, 16),
+        keepHue: bool(pg.keepHue, T.pigments.keepHue ?? true),
         details: int(pg.details, T.pigments.details, 0, 8),
         farDE: num(pg.farDE, T.pigments.farDE, 0, 100),
         excluded: strings(pg.excluded),

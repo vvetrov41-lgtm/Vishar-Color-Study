@@ -1,7 +1,8 @@
 // Colour masses under real pigments (plan 5.2). The design is simplified to patches, then
 // every patch colour is painted with the nearest of a few pigments of one brand, chosen so
-// that the area-weighted ΔE is lowest; from two inks up, saturated colours count for more, so
-// a small set keeps the design's colour families instead of going neutral. Colours the set
+// that the area-weighted ΔE is lowest; from two inks up, saturated colours count for more and
+// losing their hue costs extra, so a small set does not go neutral. With one ink the choice is
+// between a coloured monochrome (keepHue) and the plain lowest ΔE, often black. Colours the set
 // leaves farther than farDE (ΔE2000) are reported. Black & Grey maps L* to the master's tones.
 // Catalogue colours are estimates from shop photos (except Radiant's published swatches):
 // a first approximation, never a replacement for the studio's own swatches.
@@ -71,6 +72,8 @@ export interface PigmentParams {
   details: number;
   /** Mismatch threshold: a design colour this far (ΔE2000) or farther from its preview is reported. Changes no colour. */
   farDE: number;
+  /** One ink only: take a coloured one for a coloured design (off: whatever gives the lowest ΔE). */
+  keepHue?: boolean;
   /** Ink ids the studio does not have: never chosen. */
   excluded: string[];
   /** Ink ids (any brand) always in the set, e.g. an alternative picked instead of a missing ink. */
@@ -81,7 +84,7 @@ export interface PigmentParams {
   tonesL: number[];
 }
 
-export const DEFAULT_PIGMENTS: PigmentParams = { mode: 'color', blend: true, source: 'photo', focus: -1, focusMix: false, brand: INK_BRANDS[0] ?? '', maxInks: 4, details: 3, farDE: 10, excluded: [], include: [], series: -1, tonesL: [75, 55, 35, 12] };
+export const DEFAULT_PIGMENTS: PigmentParams = { mode: 'color', blend: true, source: 'photo', focus: -1, focusMix: false, brand: INK_BRANDS[0] ?? '', maxInks: 4, keepHue: true, details: 3, farDE: 10, excluded: [], include: [], series: -1, tonesL: [75, 55, 35, 12] };
 
 /** Evenly spaced tones for n dilutions, light to dark, the last one black. */
 export const evenTones = (n: number): number[] => Array.from({ length: n }, (_, i) => Math.round(80 - (i * (80 - 12)) / Math.max(1, n - 1)));
@@ -100,6 +103,8 @@ export interface UsedInk {
    */
   pure: number;
   mixed: number;
+  /** Real result colours where it is alone, light to dark; at its dilution, not the bottle's. */
+  pureShades: string[];
   mixes: InkMixArea[];
 }
 export interface MissColor { hex: string; share: number; nearest: string; nearestHex: string; nearestDE: number; usedDE: number }
@@ -120,7 +125,7 @@ export interface PigmentResult {
   far: Uint8Array;
   /** Share of the design that is saturated and lost its hue (gone grey or to another family). */
   lostColor: number;
-  /** Area-weighted ΔE2000 between the design and its pigment version. */
+  /** Mean ΔE2000 between the design's own pixels (sampled) and the preview: model error only. */
   meanDE: number;
   ms: number;
 }
@@ -152,6 +157,30 @@ export const PHOTO_SHIFT = 3;
 const DE2000_PAIRS = 400_000;
 const de76 = (a: Lab, b: Lab) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const chromaOf = (l: Lab) => Math.hypot(l[1], l[2]);
+/** A saturated colour that came out grey or in another colour family. */
+const hueLost = (want: Lab, got: Lab) => {
+  const turn = Math.abs(Math.atan2(want[2], want[1]) - Math.atan2(got[2], got[1])) * 180 / Math.PI;
+  return chromaOf(got) < 0.35 * chromaOf(want) || Math.min(turn, 360 - turn) > 35;
+};
+const hueOf = (l: Lab) => Math.atan2(l[2], l[1]) * 180 / Math.PI;
+const hueGap = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+
+/**
+ * The single ink that keeps a hue: a coloured one near the design's strongest hue (by area ×
+ * chroma), or any coloured one when the brand has none there. null: nothing coloured to use.
+ */
+function hueCandidates(cand: Ink[], lab: Lab[], area: number[]): boolean[] | null {
+  const bins = new Float64Array(36);
+  lab.forEach((l, k) => { if (chromaOf(l) > 25) bins[Math.floor((hueOf(l) + 180) / 10) % 36] += area[k] * chromaOf(l); });
+  // The strongest 30° of the hue circle.
+  let top = 0, mass = -1;
+  for (let i = 0; i < 36; i++) { const m = bins[(i + 35) % 36] + bins[i] + bins[(i + 1) % 36]; if (m > mass) { mass = m; top = i; } }
+  const want = top * 10 - 175, coloured = cand.map((c) => chromaOf(c.lab) >= 20);
+  const near = cand.map((c, j) => coloured[j] && hueGap(hueOf(c.lab), want) <= 25);
+  return near.some(Boolean) ? near : coloured.some(Boolean) ? coloured : null;
+}
+/** What a lost hue adds, in ΔE units, when inks are chosen. Never to what is reported. */
+const HUE_PENALTY = 8;
 
 export interface AltInk { id: string; brand: string; line: string; name: string; hex: string; conf: Confidence; dE: number }
 
@@ -255,49 +284,56 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
   const U = cand.map((c) => hexLog(c.hex).map((v, k) => v - S[k]));
   const T = blend ? cols.map((c) => logLin(c >> 16, (c >> 8) & 255, c & 255).map((v, k) => v - S[k])) : [];
   const D = new Float32Array(K * C), skin = new Float32Array(K);
+  const limit = Math.max(1, Math.round(p.maxInks)), hue = limit > 1 || p.keepHue !== false;
+  // What the choice minimises: D, plus the penalty where a saturated colour would lose its hue.
+  const P = new Float32Array(K * C), skinP = new Float32Array(K);
   for (let k = 0; k < K; k++) {
+    const saturated = hue && chromaOf(lab[k]) > 25;
     skin[k] = de(lab[k], SKIN);
+    skinP[k] = skin[k] + (saturated ? HUE_PENALTY : 0);
     for (let c = 0; c < C; c++) {
-      if (!blend) { D[k * C + c] = de(lab[k], cand[c].lab); continue; }
-      const [a] = fit2(T[k], U[c], null), m = fromLog(S, U[c], a, null, 0);
-      D[k * C + c] = de76(lab[k], srgbToLab(m[0], m[1], m[2]));
+      let got = cand[c].lab;
+      if (blend) { const [a] = fit2(T[k], U[c], null), m = fromLog(S, U[c], a, null, 0); got = srgbToLab(m[0], m[1], m[2]); }
+      D[k * C + c] = blend ? de76(lab[k], got) : de(lab[k], got);
+      P[k * C + c] = D[k * C + c] + (saturated && hueLost(lab[k], got) ? HUE_PENALTY : 0);
     }
   }
   // Greedy choice: add the pigment that lowers the area-weighted ΔE most, up to maxInks.
   // Inks the master put in are chosen first, the greedy choice fills the rest.
-  const best = Float32Array.from(skin), chosen: number[] = [];
+  const best = Float32Array.from(skinP), chosen: number[] = [];
   cand.forEach((c, j) => {
     if (!forced.has(c.id)) return;
     chosen.push(j);
-    for (let k = 0; k < K; k++) best[k] = Math.min(best[k], D[k * C + j]);
+    for (let k = 0; k < K; k++) best[k] = Math.min(best[k], P[k * C + j]);
   });
-  // With one ink the plain ΔE decides (often black, the lines); from two up, saturated colours
-  // weigh up to twice as much, or they all give way to the large neutral areas.
-  const limit = Math.max(1, Math.round(p.maxInks));
+  // From two inks up, saturated colours weigh up to twice as much, or they all give way to the
+  // large neutral areas. A single ink that must keep a hue is picked among the coloured ones.
+  const colourful = area.reduce((t, a, k) => t + (chromaOf(lab[k]) > 25 ? a : 0), 0) >= 0.05 * n;
+  const fits = limit === 1 && hue && colourful ? hueCandidates(cand, lab, area) : null;
   const weight = area.map((a, k) => (limit > 1 ? a * (1 + Math.min(1, chromaOf(lab[k]) / 60)) : a));
   for (let step = chosen.length; step < limit; step++) {
     let pick = -1, gain = 0;
     for (let c = 0; c < C; c++) {
-      if (chosen.includes(c)) continue;
+      if (chosen.includes(c) || (fits && !fits[c])) continue;
       let g = 0;
-      for (let k = 0; k < K; k++) { const d = D[k * C + c]; if (d < best[k]) g += (best[k] - d) * weight[k]; }
+      for (let k = 0; k < K; k++) { const d = P[k * C + c]; if (d < best[k]) g += (best[k] - d) * weight[k]; }
       if (g > gain) { gain = g; pick = c; }
     }
     if (pick < 0) break;
     chosen.push(pick);
-    for (let k = 0; k < K; k++) best[k] = Math.min(best[k], D[k * C + pick]);
+    for (let k = 0; k < K; k++) best[k] = Math.min(best[k], P[k * C + pick]);
   }
   // The greedy order keeps early picks that later ones made redundant: try swapping each.
   for (let pass = 0, moved = true; moved && pass < 3; pass++) {
     moved = false;
     for (let i = 0; i < chosen.length; i++) {
       if (forced.has(cand[chosen[i]].id)) continue;
-      const base = Float32Array.from(skin);
-      chosen.forEach((c, j) => { if (j !== i) for (let k = 0; k < K; k++) if (D[k * C + c] < base[k]) base[k] = D[k * C + c]; });
-      const cost = (c: number) => { let t = 0; for (let k = 0; k < K; k++) t += Math.min(base[k], D[k * C + c]) * weight[k]; return t; };
+      const base = Float32Array.from(skinP);
+      chosen.forEach((c, j) => { if (j !== i) for (let k = 0; k < K; k++) if (P[k * C + c] < base[k]) base[k] = P[k * C + c]; });
+      const cost = (c: number) => { let t = 0; for (let k = 0; k < K; k++) t += Math.min(base[k], P[k * C + c]) * weight[k]; return t; };
       let low = cost(chosen[i]) * (1 - 1e-6);
       for (let c = 0; c < C; c++) {
-        if (chosen.includes(c)) continue;
+        if (chosen.includes(c) || (fits && !fits[c])) continue;
         const t = cost(c);
         if (t < low) { low = t; chosen[i] = c; moved = true; }
       }
@@ -306,7 +342,7 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
   // Assignment per class: −1 = skin. With blend, the best one- or two-ink mix of the chosen set.
   const asg = new Int32Array(K).fill(-1), asg2 = new Int32Array(K).fill(-1), used = new Float64Array(chosen.length);
   const mixRgb: Array<[number, number, number]> = [], fitDE = new Float32Array(K);
-  let skinArea = 0, sumDE = 0;
+  let skinArea = 0;
   const strength = (u: number[], a: number) => -a * (u[0] + u[1] + u[2]) / 3;
   for (let k = 0; k < K; k++) {
     if (!blend) {
@@ -315,7 +351,6 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
       asg[k] = a;
       const de2 = a < 0 ? deltaE2000(lab[k], SKIN) : deltaE2000(lab[k], cand[chosen[a]].lab);
       fitDE[k] = de2;
-      sumDE += de2 * area[k];
       if (a < 0) skinArea += area[k]; else used[a] += area[k];
       continue;
     }
@@ -338,7 +373,6 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     mixRgb[k] = m;
     const ml = srgbToLab(m[0], m[1], m[2]), de2 = deltaE2000(lab[k], ml);
     asg[k] = bj; asg2[k] = bj2; fitDE[k] = de2;
-    sumDE += de2 * area[k];
     if (bj < 0) skinArea += area[k]; else used[bj] += area[k];
   }
   // Inks are reported by share, largest first; the per-pixel index follows that order.
@@ -355,6 +389,14 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     const k = cls[i], a = asg[k], c = blend ? mixRgb[k] : a < 0 ? skinRgb : paint[a];
     out[j] = c[0]; out[j + 1] = c[1]; out[j + 2] = c[2]; out[j + 3] = 255;
   }
+  // The mean error is measured on real pixels, not on the colour classes (binned in a photo),
+  // which would flatter it. An odd stride keeps the sample off the image's columns.
+  const step = Math.max(1, Math.floor(n / 60_000)) | 1;
+  let sumDE = 0, samples = 0;
+  for (let i = 0; i < n; i += step, samples++) {
+    const j = i * 4;
+    sumDE += deltaE2000(srgbToLab(rgba[j], rgba[j + 1], rgba[j + 2]), srgbToLab(out[j], out[j + 1], out[j + 2]));
+  }
   // What the preview gets wrong, by ΔE2000 in both modes. A photo has thousands of colour
   // classes, each tiny, so the misses are listed as groups of similar colours.
   const groups = new Map<string, { area: number; rep: number }>(), missed = new Uint8Array(K);
@@ -363,8 +405,7 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     const C0 = chromaOf(lab[k]);
     if (C0 > 25) {
       const c = blend ? mixRgb[k] : asg[k] < 0 ? skinRgb : paint[asg[k]], m = srgbToLab(c[0], c[1], c[2]);
-      const turn = Math.abs(Math.atan2(lab[k][2], lab[k][1]) - Math.atan2(m[2], m[1])) * 180 / Math.PI;
-      if (chromaOf(m) < 0.35 * C0 || Math.min(turn, 360 - turn) > 35) lostArea += area[k];
+      if (hueLost(lab[k], m)) lostArea += area[k];
     }
     // Paper (light, almost neutral: it stays skin) is not reported.
     if ((lab[k][0] > 90 && C0 < 10) || fitDE[k] < p.farDE) continue;
@@ -394,15 +435,21 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
     if (list) list.push(k); else pairs.set(key, [k]);
   }
   const mixes: InkMixArea[][] = chosen.map(() => []);
-  for (const [key, list] of pairs) {
+  const shown = (k: number) => (blend ? mixRgb[k] : paint[asg[k]]);
+  /** Light, middle and dark of what these classes really give, by area. */
+  const shadesOf = (list: number[]) => {
     const total = list.reduce((s, k) => s + area[k], 0);
     list.sort((x, y) => lab[y][0] - lab[x][0]);
-    // Light, middle and dark of what this pair really gives, by area.
-    const shades = [...new Set([0.15, 0.5, 0.85].map((q) => {
+    return [...new Set([0.15, 0.5, 0.85].map((q) => {
       let left = q * total, i = 0;
       while (i < list.length - 1 && left > area[list[i]]) left -= area[list[i++]];
-      return hex(mixRgb[list[i]]);
+      return hex(shown(list[i]));
     }))];
+  };
+  const alone: number[][] = chosen.map(() => []);
+  for (let k = 0; k < K; k++) if (asg[k] >= 0 && asg2[k] < 0) alone[rank[asg[k]]].push(k);
+  for (const [key, list] of pairs) {
+    const total = list.reduce((s, k) => s + area[k], 0), shades = shadesOf(list);
     const x = Math.floor(key / m), y = key % m;
     mixes[x].push({ with: y, share: total / n, shades });
     mixes[y].push({ with: x, share: total / n, shades });
@@ -410,9 +457,9 @@ export function pigmentMap(rgba: ArrayLike<number>, w: number, h: number, p: Pig
   const inks = order.map((j, r) => {
     const c = cand[chosen[j]], own = mixes[r].sort((a, b) => b.share - a.share);
     const inMix = own.reduce((s, x) => s + x.share, 0);
-    return { id: c.id, name: c.name, line: c.line, hex: c.hex, conf: c.conf, share: round3(used[j] / n), pure: pure[r] / n, mixed: inMix, mixes: own };
+    return { id: c.id, name: c.name, line: c.line, hex: c.hex, conf: c.conf, share: round3(used[j] / n), pure: pure[r] / n, mixed: inMix, pureShades: alone[r].length ? shadesOf(alone[r]) : [], mixes: own };
   });
-  return { rgba: out, index, ...(index2 ? { index2 } : {}), inks, skinShare: round3(skinArea / n), misses, farShare: farArea / n, far, lostColor: lostArea / n, meanDE: round1(sumDE / n), ms: Math.round(performance.now() - t0) };
+  return { rgba: out, index, ...(index2 ? { index2 } : {}), inks, skinShare: round3(skinArea / n), misses, farShare: farArea / n, far, lostColor: lostArea / n, meanDE: round1(sumDE / samples), ms: Math.round(performance.now() - t0) };
 }
 
 export interface GreyResult {
@@ -455,18 +502,16 @@ export function greyTones(rgba: ArrayLike<number>, w: number, h: number, tonesL:
  * One pigment or tone on the image: its pixels keep their colour, the rest fades to a pale
  * grey of its own lightness. focus −2 shows the untouched skin, −3 the pixels set in `far`. With blend (index2) a pigment
  * keeps only the pixels where it is alone, or with `mix` every pixel it is part of. A pigment
- * that is never alone leaves the image as it is, so no foreign colour is shown as its own.
+ * that is never alone leaves nothing coloured, so no foreign colour is shown as its own.
  */
 export function focusOn(rgba: Uint8ClampedArray, index: Int8Array, focus: number, index2?: Int8Array, mix = false, far?: Uint8Array): Uint8ClampedArray {
   const out = new Uint8ClampedArray(rgba.length), want = focus === -2 ? -1 : focus, blended = !!index2 && want >= 0;
-  let shown = 0;
   for (let i = 0, j = 0; i < index.length; i++, j += 4) {
     const own = focus === -3 ? !!far?.[i] : blended ? (mix ? index[i] === want || index2[i] === want : index[i] === want && index2[i] < 0) : index[i] === want;
-    if (own) { shown++; out[j] = rgba[j]; out[j + 1] = rgba[j + 1]; out[j + 2] = rgba[j + 2]; }
+    if (own) { out[j] = rgba[j]; out[j + 1] = rgba[j + 1]; out[j + 2] = rgba[j + 2]; }
     else { const y = (rgba[j] * 0.3 + rgba[j + 1] * 0.59 + rgba[j + 2] * 0.11) * 0.25 + 190; out[j] = out[j + 1] = out[j + 2] = y; }
     out[j + 3] = 255;
   }
-  if (blended && !mix && !shown) out.set(rgba);
   return out;
 }
 

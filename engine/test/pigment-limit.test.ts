@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { srgbToLab } from '../src/core/color';
 import { DEFAULT_PIGMENTS, focusOn, inkById, pigmentMap, PHOTO_SHIFT, type PigmentParams } from '../src/core/pigments';
+import { loadFixture } from './util';
 
 // Paper, black lines, shaded red, yellow, green and blue fields, a brown band.
 const W = 200, H = 200, FIELDS = [[200, 30, 40], [240, 200, 30], [40, 140, 70], [30, 80, 170]];
@@ -31,8 +32,25 @@ describe('pigment limit', () => {
     expect(by.get(2)!.lostColor).toBeLessThan(0.45);
     expect(coloured(by.get(4)!.inks.map((i) => i.id))).toBeGreaterThanOrEqual(3);
   });
+  it('with one ink draws in a colour, or in the closest ink when asked for accuracy', () => {
+    const hue = by.get(1)!, exact = run({ maxInks: 1, keepHue: false });
+    expect(coloured([hue.inks[0].id])).toBe(1);
+    expect(coloured([exact.inks[0].id])).toBe(0);
+    expect(hue.lostColor).toBeLessThan(exact.lostColor - 0.15);
+    // The price of the colour is reported, not hidden.
+    expect(hue.meanDE).toBeGreaterThan(exact.meanDE);
+    // A grey design gets no colour it never had.
+    const grey = Uint8Array.from(img, (v, i) => (i % 4 === 3 ? v : img[i - (i % 4)]));
+    const g = (keepHue: boolean) => pigmentMap(grey, W, H, { ...DEFAULT_PIGMENTS, maxInks: 1, keepHue }, PHOTO_SHIFT);
+    expect(g(true).inks.map((i) => i.id)).toEqual(g(false).inks.map((i) => i.id));
+  });
+  it('keeps the hues of a still life with three inks', () => {
+    const s = loadFixture('stilllife'), r = pigmentMap(s.data, s.w, s.h, { ...DEFAULT_PIGMENTS, maxInks: 3 }, PHOTO_SHIFT);
+    expect(r.lostColor).toBeLessThan(0.02);
+    expect(r.meanDE).toBeLessThanOrEqual(3.6);
+  });
   it('keeps the studio choices: an ink put in stays, one left out is never used', () => {
-    const black = by.get(1)!.inks[0].id;
+    const black = run({ maxInks: 1, keepHue: false }).inks[0].id;
     expect(run({ maxInks: 2, include: [black] }).inks.map((i) => i.id)).toContain(black);
     expect(run({ maxInks: 4, excluded: [black] }).inks.map((i) => i.id)).not.toContain(black);
   });
@@ -63,6 +81,25 @@ describe('mismatch threshold', () => {
     const r = run({ maxInks: 1, farDE: 10 });
     const paper = srgbToLab(245, 242, 236);
     expect(paper[0]).toBeGreaterThan(90);
-    expect(r.far[0]).toBe(0);
+    expect(r.far[5 * W + 10]).toBe(0);
+  });
+});
+
+describe('one ink on the design', () => {
+  it('highlights exactly the pixels it colours, with the tones they really have', () => {
+    const s = loadFixture('stilllife'), r = pigmentMap(s.data, s.w, s.h, { ...DEFAULT_PIGMENTS, maxInks: 16 }, PHOTO_SHIFT), n = s.w * s.h;
+    r.inks.forEach((k, j) => {
+      const out = focusOn(r.rgba, r.index, j, r.index2, false), tones = new Set<string>();
+      let own = 0, coloured = 0;
+      for (let i = 0; i < n; i++) {
+        if (r.index[i] === j && r.index2![i] < 0) { own++; tones.add('#' + [0, 1, 2].map((c) => out[i * 4 + c].toString(16).padStart(2, '0')).join('').toUpperCase()); }
+        else if (out[i * 4] !== out[i * 4 + 2]) coloured++;
+      }
+      expect(own / n).toBeCloseTo(k.pure, 6);
+      // Never alone: an empty highlight, not the whole picture standing in for it.
+      expect(coloured).toBe(0);
+      expect(k.pureShades.length > 0).toBe(own > 0);
+      for (const c of k.pureShades) expect(tones.has(c)).toBe(true);
+    });
   });
 });
