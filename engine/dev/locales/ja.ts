@@ -302,6 +302,8 @@ export const ja: Record<keyof typeof ru, string> = {
   'sample.size': 'サンプル範囲',
   'art.matchTitle': '絵の具を探す',
   'art.steps': '絵の具の種類を選び、必要ならブランドも選んでください。写真の色の下に近い絵の具が表示されます。',
+  'art.backToTypes': '別の絵の具の種類',
+  'start.paintsHint': '写真を開くと、その色に近い絵の具が表示されます。',
   'art.paints': '画材',
   'art.none': '照合しない',
   'art.acrylic': 'アクリル',

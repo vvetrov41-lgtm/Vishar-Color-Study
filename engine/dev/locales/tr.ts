@@ -328,6 +328,8 @@ export const tr: Record<keyof typeof ru, string> = {
 
   'art.matchTitle': 'Boya eşleştirme',
   'art.steps': 'Boya türünü, istersen markayı seç. Fotoğraftaki renklerin altında en yakın boyalar görünür.',
+  'art.backToTypes': 'Başka boya türü',
+  'start.paintsHint': 'Bir fotoğraf aç, renklerine en yakın boyaları gör.',
   'art.paints': 'Boyalar',
   'art.none': 'eşleştirme',
   'art.acrylic': 'Akrilik',

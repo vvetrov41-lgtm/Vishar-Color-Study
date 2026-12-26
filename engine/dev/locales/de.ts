@@ -328,6 +328,8 @@ export const de: Record<keyof typeof ru, string> = {
 
   'art.matchTitle': 'Farben finden',
   'art.steps': 'Wähle die Farbart, dann bei Bedarf die Marke. Unter den Fotofarben erscheinen die nächsten Malfarben.',
+  'art.backToTypes': 'Andere Farbart',
+  'start.paintsHint': 'Öffne ein Foto und sieh die nächsten Malfarben zu seinen Farben.',
   'art.paints': 'Malfarben',
   'art.none': 'nicht zuordnen',
   'art.acrylic': 'Acryl',

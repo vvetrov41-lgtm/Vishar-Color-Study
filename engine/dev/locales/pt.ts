@@ -302,6 +302,8 @@ export const pt: Record<keyof typeof ru, string> = {
   'sample.size': 'Tamanho da amostra',
   'art.matchTitle': 'Encontrar tintas',
   'art.steps': 'Escolha o tipo de tinta e, se quiser, a marca. Abaixo das cores da foto aparecem as tintas mais próximas.',
+  'art.backToTypes': 'Outro tipo de tinta',
+  'start.paintsHint': 'Abra uma foto e veja as tintas mais próximas das cores dela.',
   'art.paints': 'Tintas de arte',
   'art.none': 'não combinar',
   'art.acrylic': 'Acrílica',

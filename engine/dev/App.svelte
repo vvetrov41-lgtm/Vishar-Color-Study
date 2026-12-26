@@ -895,6 +895,11 @@
     artAlt = null;
     void loadArtCat().then(showPaints);
   }
+  /** Back to the choice of type, with the focus on the current one. */
+  function toTypes() {
+    if (bodyBox) bodyBox.scrollTop = 0;
+    document.querySelector<HTMLElement>('[data-testid=art-types] [aria-pressed=true]')?.focus({ preventScroll: true });
+  }
   /** After a choice the brands, colours and matched paints come to the top of the panel. */
   let artResult = $state<HTMLDivElement>();
   async function showPaints() {
@@ -1245,9 +1250,14 @@
     }
   }
 
-  function onFile(e: Event) {
+  // The start screen's «Paint matching»: pick a photo and land on the paints.
+  let paintInput = $state<HTMLInputElement>();
+  function openPaints() {
+    if (opened && !error) goSection('palette');
+  }
+  function onFile(e: Event, then?: () => void) {
     const input = e.target as HTMLInputElement, f = input.files?.[0];
-    if (f) void mayReplace().then((yes) => { if (yes) return openBlob(f, f.name); });
+    if (f) void mayReplace().then(async (yes) => { if (yes) { await openBlob(f, f.name); then?.(); } });
     // The same file again must still fire «change».
     input.value = '';
   }
@@ -1726,8 +1736,9 @@
 </script>
 
 <!-- One photo input for every «open» button, first in the page: scripts and the camera share it. -->
-<input id="photo-input" class="vh" type="file" accept="image/*,.heic,.heif,.dng" onchange={onFile} />
-<input id="camera-input" class="vh" type="file" accept="image/*" capture="environment" onchange={onFile} />
+<input id="photo-input" class="vh" type="file" accept="image/*,.heic,.heif,.dng" onchange={(e) => onFile(e)} />
+<input id="paint-input" class="vh" type="file" accept="image/*,.heic,.heif,.dng" tabindex="-1" aria-hidden="true" bind:this={paintInput} onchange={(e) => onFile(e, openPaints)} />
+<input id="camera-input" class="vh" type="file" accept="image/*" capture="environment" onchange={(e) => onFile(e)} />
 <input id="project-input" class="vh" type="file" accept=".vishar,application/octet-stream" onchange={onProjectFile} />
 
 <svelte:window onkeydown={fullKey} onkeyup={keyUp} onblur={() => (spaceHeld = false)} />
@@ -1835,7 +1846,7 @@
             {#if v === 'palette'}
               <span class="palthumb" data-testid="palette-thumb" aria-hidden="true">{#each palette?.dominant ?? [] as sw}<i style="background: {sw.hex}"></i>{:else}{#each ['#c9573f', '#e2a93b', '#5e8c61', '#3f6f9e', '#6d4c7d'] as c}<i style="background: {c}"></i>{/each}{/each}</span>
             {:else if thumbs2[v]}<canvas use:drawThumb={thumbs2[v]} aria-hidden="true"></canvas>{/if}
-            {t(tabKey(v))}{#if v === 'palette'}<small>{t('art.matchTitle')}</small>{/if}
+            {#if v === 'palette'}{t('art.matchTitle')}<small>{t('tab.palette')}</small>{:else}{t(tabKey(v))}{/if}
           </button>
         {/each}
       </nav>
@@ -1843,13 +1854,13 @@
     <div class="panel">
       {#if opened}
         <button class="grab" aria-label={t('panel.size')} aria-expanded={panel !== 'min'} onpointerdown={grabDown} onpointerup={grabUp} onpointercancel={() => (grabY = null)} onkeydown={grabKey}>
-          <b>{t(tabKey(section))}</b>
-          <span>{section === 'values' ? `${vs.values.levels} · ${vs.values.scale === 'lstar' ? 'L*' : 'luma'}` : section === 'original' ? photoName : ''}{draftFailed ? ` · ${t('draft.failed')}` : ''}</span>
+          <b>{section === 'palette' ? t('art.matchTitle') : t(tabKey(section))}</b>
+          <span>{section === 'palette' ? t('tab.palette') : section === 'values' ? `${vs.values.levels} · ${vs.values.scale === 'lstar' ? 'L*' : 'luma'}` : section === 'original' ? photoName : ''}{draftFailed ? ` · ${t('draft.failed')}` : ''}</span>
           <i aria-hidden="true">{panel === 'full' ? '▾' : '▴'}</i>
         </button>
       {/if}
       <div class="body" bind:this={bodyBox}>
-        {#if opened}{@render tipCard()}{/if}
+        {#if opened && section !== 'palette'}{@render tipCard()}{/if}
         {#if !opened && needLang}
     <section class="card start langstep">
       <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>{APP_NAME}</span></div>
@@ -1864,6 +1875,8 @@
         {:else if !opened}
     <section class="card start">
       <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>{APP_NAME}</span></div>
+      <button class="paintentry" data-testid="start-paints" onclick={() => paintInput?.click()} aria-describedby="start-paints-hint">{t('art.matchTitle')}</button>
+      <p class="muted" id="start-paints-hint">{t('start.paintsHint')}</p>
       <figure class="tri">
         <img src="start-sample.webp" alt="" width="800" height="600" />
         <figcaption><span>{t('start.tri.photo')}</span><span>{t('start.tri.tone')}</span><span>{t('start.tri.contour')}</span></figcaption>
@@ -1913,8 +1926,7 @@
 
   {#if section === 'palette' && opened}
   <section class="card controls">
-    <h2>{t('art.matchTitle')} {@render i('artPaints')}</h2>
-    <p class="muted">{t('art.steps')}</p>
+    <p class="muted">{t('art.steps')} {@render i('artPaints')}</p>
     <div class="row">
       <div class="seg" role="group" aria-label={t('art.paints')} data-testid="art-types">
         <button class:active={!artSet.type} aria-pressed={!artSet.type} onclick={() => chooseArtType('')}>{t('art.none')}</button>
@@ -1923,7 +1935,14 @@
     </div>
     {#if artErr}<p class="error">{artErr}</p>{/if}
     {#if artSet.type && !artCat && !artErr}<p class="muted">{t('art.loading')}</p>{/if}
-    <div bind:this={artResult}></div>
+    <div bind:this={artResult}>
+      {#if artOn}
+        <div class="row">
+          <button data-testid="art-back" onclick={toTypes}><span aria-hidden="true">‹&nbsp;</span>{t('art.backToTypes')}</button>
+          <b data-testid="art-active">{t(ART_TYPES.find(([v]) => v === artSet.type)![1])}</b>
+        </div>
+      {/if}
+    </div>
     {#if artOn}
       <div class="row">
         <div class="seg scroll" role="group" aria-label={t('pig.brand')} data-testid="art-brands">
@@ -2010,6 +2029,7 @@
     </div>
   </section>
   {/if}
+  {#if section === 'palette' && opened}{@render tipCard()}{/if}
 
   <section class="card controls">
     {#if !opened}
@@ -3163,6 +3183,7 @@
   .strip button { flex: none; min-width: 76px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 6px; font-size: 13px; border-color: transparent; background: transparent; color: var(--muted); }
   .strip small { font-size: 11px; line-height: 1.15; max-width: 110px; text-align: center; }
   .strip canvas { width: 72px; height: 50px; object-fit: cover; border-radius: 6px; }
+  .paintentry { width: 100%; min-height: 48px; font-weight: 600; margin-top: 10px; border-color: var(--fg); }
   .palthumb { display: flex; width: 72px; height: 50px; border-radius: 6px; overflow: hidden; }
   .palthumb i { flex: 1; }
   .strip button.on { color: var(--fg); font-weight: 600; border-color: var(--accent); }

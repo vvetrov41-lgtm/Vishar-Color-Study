@@ -328,6 +328,8 @@ export const es: Record<keyof typeof ru, string> = {
 
   'art.matchTitle': 'Buscar pinturas',
   'art.steps': 'Elige el tipo de pintura y, si quieres, la marca. Bajo los colores de la foto aparecen las pinturas más cercanas.',
+  'art.backToTypes': 'Otro tipo de pintura',
+  'start.paintsHint': 'Abre una foto y verás las pinturas más cercanas a sus colores.',
   'art.paints': 'Pinturas',
   'art.none': 'no buscar',
   'art.acrylic': 'Acrílico',
