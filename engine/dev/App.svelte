@@ -9,7 +9,7 @@
   import { DEFAULT_VIEW, type ViewState } from '../src/core/view';
   import { DEFAULT_TATTOO, SKIN_TONES, type TattooTool } from '../src/core/tattoo';
   import { NEUTRAL, OWN_TONE, skinRgb, tileAt, type Calibration } from '../src/core/skin';
-  import { artPool, inkPool as pickInkPool, pickArt, pickInks, pickMixes, PICK_CLOSE, type PickMatch } from '../src/core/pick';
+  import { artPool, pickArt, pickInks, pickMixesLater, PICK_CLOSE, type PickMatch } from '../src/core/pick';
   import { inSet, nearestPaints, paintAlternatives, parseArtCatalogue, type ArtCatalogue, type ArtPaint, type ArtSet } from '../src/core/artpaints';
   import { findRecipes, matchLevel, MIXABLE_TYPES, type Recipes } from '../src/core/mixing';
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
@@ -992,8 +992,7 @@
   let pickMix = $state<{ key: string; list: Recipes['simple'] } | null>(null);
   async function runPickMix(pool: () => { id: string; lab: [number, number, number] }[], lab: [number, number, number], single: number, key: string) {
     mixBusy = true;
-    await new Promise((r) => setTimeout(r, 30));
-    try { pickMix = { key, list: pickMixes(pool(), lab, single) }; } finally { mixBusy = false; }
+    try { pickMix = { key, list: await pickMixesLater(pool, lab, single, () => new Promise((r) => setTimeout(r, 30))) }; } finally { mixBusy = false; }
   }
 
   // Ink whose alternatives are open in Тату → Пигменты.
@@ -2658,8 +2657,7 @@
             {#each list as m}{@render pickRow(c.codes.HEX, m)}{/each}
             <p class="muted">{t('pick.inkLimit')}</p>
             {#if list[0] && list[0].dE > PICK_CLOSE}
-              {@const brand = pickSet.inkBrand || list[0].brand}
-              {@render mixBlock(c.codes.HEX, brand, list[0].dE, `${c.codes.HEX}|ink|${brand}`, () => pickInkPool(brand), c.lab, (id) => inkById(id))}
+              <p class="muted" data-testid="pick-norecipe">{t('pick.inkNoRecipe')}</p>
             {/if}
           {/if}
         </details>

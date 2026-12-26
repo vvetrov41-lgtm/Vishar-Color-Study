@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseArtCatalogue } from '../src/core/artpaints';
 import { srgbToLab } from '../src/core/color';
 import { deltaE2000 } from '../src/core/colorinfo';
-import { artPool, inkPool, PICK_CLOSE, pickArt, pickInks, pickMixes } from '../src/core/pick';
+import { artPool, PICK_CLOSE, PICK_USABLE, pickArt, pickInks, pickMixes, pickMixesLater } from '../src/core/pick';
 import { inkById } from '../src/core/pigments';
 
 const cat = parseArtCatalogue(JSON.parse(readFileSync(new URL('../public/art-paints.json', import.meta.url), 'utf8')));
@@ -25,8 +25,8 @@ describe('paints for one picked colour', () => {
     expect(pickArt(cat, 'acrylic', '', colours.absent)[0].dE).toBeGreaterThan(PICK_CLOSE);
   });
 
-  it('offers a mix only from the same set and only when it is clearly closer', () => {
-    for (const pool of [artPool(cat, 'acrylic', 'Golden'), inkPool('Eternal')]) {
+  it('offers a mix only from the same set, clearly closer and close in itself', () => {
+    for (const pool of [artPool(cat, 'acrylic', 'Golden')]) {
       const ids = new Set(pool.map((p) => p.id));
       for (const lab of Object.values(colours)) {
         const single = Math.min(...pool.map((p) => deltaE2000(p.lab, lab)));
@@ -34,11 +34,21 @@ describe('paints for one picked colour', () => {
           expect(r.parts.length).toBeGreaterThanOrEqual(2);
           expect(r.parts.length).toBeLessThanOrEqual(3);
           expect(r.parts.every((p) => ids.has(p.id) && (p.parts ?? 0) > 0)).toBe(true);
-          expect(r.dE).toBeLessThanOrEqual(single - 1);
+          expect(r.dE).toBeLessThanOrEqual(Math.min(single - 1, PICK_USABLE));
         }
       }
     }
+    // Far better than the best shade, but still far: not offered.
+    expect(pickMixes(artPool(cat, 'acrylic', 'Golden'), colours.absent, 100)).toEqual([]);
     // A colour that is a catalogue shade needs no mix.
     expect(pickMixes(artPool(cat, 'acrylic', 'Golden'), colours.catalogued, 0)).toEqual([]);
+  });
+
+  it('mixes the set chosen when asked, even if the choice changes while counting', async () => {
+    let type = 'acrylic';
+    const asked = pickMixesLater(() => artPool(cat, type, 'Golden'), colours.neutral, 100, async () => { type = 'oil'; });
+    const ids = new Set(artPool(cat, 'acrylic', 'Golden').map((p) => p.id)), found = await asked;
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((r) => r.parts.every((p) => ids.has(p.id)))).toBe(true);
   });
 });
