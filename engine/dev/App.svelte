@@ -986,9 +986,28 @@
   $effect(() => { try { localStorage.setItem(PICK_KEY, JSON.stringify(pickSet)); } catch { /* private mode */ } });
   let pickOpen = $state({ art: false, ink: false });
   const pickType = $derived(pickSet.type || artSet.type || 'acrylic');
-  $effect(() => { if (section === 'original' && pickOpen.art && !artCat) void loadArtCat(true); });
   const pickBrands = $derived(artCat ? [...new Set(artCat.paints.filter((p) => p.type === pickType).map((p) => p.brand))].sort() : []);
   const pickBrand = $derived(pickBrands.includes(pickSet.artBrand) ? pickSet.artBrand : '');
+  const brandOptions = (brands: string[]) => [['', t('common.allBrands')], ...brands.map((b) => [b, b])];
+  /** Puts a section's button at the top of the panel, so its list starts right under it. */
+  async function showPick(k: 'art' | 'ink') {
+    await tick();
+    const btn = document.getElementById(`pick-${k}-btn`);
+    if (btn && bodyBox) bodyBox.scrollTop += btn.getBoundingClientRect().top - bodyBox.getBoundingClientRect().top - 4;
+  }
+  async function togglePick(k: 'art' | 'ink') {
+    const btn = document.getElementById(`pick-${k}-btn`), was = btn?.getBoundingClientRect().top ?? 0;
+    pickOpen[k] = !pickOpen[k];
+    if (pickOpen[k]) {
+      // The catalogue first: the panel cannot scroll to a list that is not there yet.
+      if (k === 'art' && !artCat) await loadArtCat(true);
+      if (pickOpen[k]) await showPick(k);
+    } else {
+      await tick();
+      // Closing leaves the button where the finger is.
+      if (btn && bodyBox) bodyBox.scrollTop += btn.getBoundingClientRect().top - was;
+    }
+  }
   let pickMix = $state<{ key: string; list: Recipes['simple'] } | null>(null);
   async function runPickMix(pool: () => { id: string; lab: [number, number, number] }[], lab: [number, number, number], single: number, key: string) {
     mixBusy = true;
@@ -1902,7 +1921,7 @@
           <i aria-hidden="true">{panel === 'full' ? '▾' : '▴'}</i>
         </button>
       {/if}
-      <div class="body" bind:this={bodyBox}>
+      <div class="body" class:noanchor={section === 'original'} bind:this={bodyBox}>
         {#if opened && section !== 'palette'}{@render tipCard()}{/if}
         {#if !opened && needLang}
     <section class="card start langstep">
@@ -2625,42 +2644,48 @@
           {/each}
         {/if}
       {:else if section === 'original'}
-        <details class="common" data-testid="pick-art" bind:open={pickOpen.art}>
-          <summary>{t('pick.art')}</summary>
+        <div data-testid="pick-art">
+          {@render pickCard('art', t('pick.art'), t('pick.artSub'))}
           {#if pickOpen.art}
-            <p class="muted">{t('pick.hint')} {@render i('pickMatch')}</p>
-            <div class="seg" role="group" aria-label={t('pick.art')}>
-              {#each ART_TYPES as [v, key]}<button data-type={v} class:active={pickType === v} aria-pressed={pickType === v} onclick={() => (pickSet = { ...pickSet, type: v, artBrand: '' })}>{t(key)}</button>{/each}
-            </div>
-            {#if artErr}<p class="warn">{artErr}</p><button onclick={() => loadArtCat(true)}>{t('pick.retry')}</button>
-            {:else if !artCat}<p class="muted">{t('art.loading')}</p>
-            {:else}
-              {@render brandChoice(pickBrands, pickBrand, (b) => (pickSet = { ...pickSet, artBrand: b }))}
-              {@const list = pickArt(artCat, pickType, pickBrand, c.lab)}
-              {#each list as m}{@render pickRow(c.codes.HEX, m)}{/each}
-              <p class="muted">{t('pick.artLimit')}</p>
-              {#if list[0] && list[0].dE > PICK_CLOSE}
-                {#if MIXABLE_TYPES.includes(pickType)}
-                  {@const brand = pickBrand || list[0].brand}
-                  {@render mixBlock(c.codes.HEX, brand, list[0].dE, `${c.codes.HEX}|${pickType}|${brand}`, () => artPool(artCat!, pickType, brand), c.lab, (id) => paintById(id))}
-                {:else}<p class="muted">{t('pick.mixNoType')}</p>{/if}
+            <div id="pick-art-body">
+              <div class="pickfilters">
+                {@render pickFilter('art', t('pick.type', { m: t(ART_TYPES.find(([v]) => v === pickType)![1]) }), ART_TYPES.map(([v, key]) => [v, t(key)]), pickType, (v) => (pickSet = { ...pickSet, type: v, artBrand: '' }))}
+                {#if artCat}{@render pickFilter('art', t('pick.brand', { b: pickBrand || t('common.allBrands') }), brandOptions(pickBrands), pickBrand, (b) => (pickSet = { ...pickSet, artBrand: b }))}{/if}
+              </div>
+              {#if artErr}<p class="warn">{artErr}</p><button onclick={() => loadArtCat(true)}>{t('pick.retry')}</button>
+              {:else if !artCat}<p class="muted">{t('art.loading')}</p>
+              {:else}
+                {@const list = pickArt(artCat, pickType, pickBrand, c.lab)}
+                {#each list as m}{@render pickRow(c.codes.HEX, m)}{/each}
+                <p class="muted">{t('pick.artLimit')}</p>
+                {#if list[0] && list[0].dE > PICK_CLOSE}
+                  {#if MIXABLE_TYPES.includes(pickType)}
+                    {@const brand = pickBrand || list[0].brand}
+                    {@render mixBlock(c.codes.HEX, brand, list[0].dE, `${c.codes.HEX}|${pickType}|${brand}`, () => artPool(artCat!, pickType, brand), c.lab, (id) => paintById(id))}
+                  {:else}<p class="muted">{t('pick.mixNoType')}</p>{/if}
+                {/if}
               {/if}
-            {/if}
+              <p class="muted">{t('pick.hint')} {@render i('pickMatch')}</p>
+            </div>
           {/if}
-        </details>
-        <details class="common" data-testid="pick-ink" bind:open={pickOpen.ink}>
-          <summary>{t('pick.ink')}</summary>
+        </div>
+        <div data-testid="pick-ink">
+          {@render pickCard('ink', t('pick.ink'), t('pick.inkSub'))}
           {#if pickOpen.ink}
-            <p class="muted">{t('pick.hint')} {@render i('pickMatch')}</p>
-            {@render brandChoice(INK_BRANDS, pickSet.inkBrand, (b) => (pickSet = { ...pickSet, inkBrand: b }))}
             {@const list = pickInks(pickSet.inkBrand, c.lab)}
-            {#each list as m}{@render pickRow(c.codes.HEX, m)}{/each}
-            <p class="muted">{t('pick.inkLimit')}</p>
-            {#if list[0] && list[0].dE > PICK_CLOSE}
-              <p class="muted" data-testid="pick-norecipe">{t('pick.inkNoRecipe')}</p>
-            {/if}
+            <div id="pick-ink-body">
+              <div class="pickfilters">
+                {@render pickFilter('ink', t('pick.brand', { b: pickSet.inkBrand || t('common.allBrands') }), brandOptions(INK_BRANDS), pickSet.inkBrand, (b) => (pickSet = { ...pickSet, inkBrand: b }))}
+              </div>
+              {#each list as m}{@render pickRow(c.codes.HEX, m)}{/each}
+              <p class="muted">{t('pick.inkLimit')}</p>
+              {#if list[0] && list[0].dE > PICK_CLOSE}
+                <p class="muted" data-testid="pick-norecipe">{t('pick.inkNoRecipe')}</p>
+              {/if}
+              <p class="muted">{t('pick.hint')} {@render i('pickMatch')}</p>
+            </div>
           {/if}
-        </details>
+        </div>
       {:else if artOn}
         <p class="muted">{t('card.nearestPaints')}</p>
         {#each nearestPaints(artCat!, artSet, c.lab, 3) as m}{@render paintRow(m.paint, m.dE)}{/each}
@@ -2992,11 +3017,18 @@
   {/if}
 {/snippet}
 
-{#snippet brandChoice(brands: string[], chosen: string, choose: (b: string) => void)}
+{#snippet pickCard(k: 'art' | 'ink', title: string, sub: string)}
+  <button class="pickcard" class:open={pickOpen[k]} id="pick-{k}-btn" aria-expanded={pickOpen[k]} aria-controls={pickOpen[k] ? `pick-${k}-body` : undefined} onclick={() => togglePick(k)}>
+    <span><b>{title}</b><span class="muted">{sub}</span></span>
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+  </button>
+{/snippet}
+
+{#snippet pickFilter(k: 'art' | 'ink', label: string, options: string[][], chosen: string, choose: (v: string) => void)}
   <details class="pickbrand">
-    <summary>{t('pick.brand', { b: chosen || t('common.allBrands') })}</summary>
-    <div class="seg" role="group">
-      {#each ['', ...brands] as b}<button class:active={chosen === b} aria-pressed={chosen === b} onclick={(e) => { choose(b); (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; }}>{b || t('common.allBrands')}</button>{/each}
+    <summary>{label}</summary>
+    <div class="seg" role="group" aria-label={label}>
+      {#each options as [v, name]}<button data-type={v} class:active={chosen === v} aria-pressed={chosen === v} onclick={(e) => { (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; choose(v); void showPick(k); }}>{name}</button>{/each}
     </div>
   </details>
 {/snippet}
@@ -3212,8 +3244,21 @@
   .inkmix .muted { margin: 6px 0; }
   .mixrow { box-sizing: border-box; }
   div[data-testid='pick-row'], .pickmixhead { box-sizing: border-box; }
-  .pickbrand { margin: 6px 0; }
-  .pickbrand summary { min-height: 32px; }
+  .pickcard { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; margin: 8px 0 0; padding: 7px 14px; text-align: left; border: 2px solid var(--fg); border-radius: 14px; }
+  .pickcard > span { display: flex; flex-direction: column; gap: 2px; }
+  .pickcard b { font-size: 16px; }
+  .pickcard .muted { font-size: 13px; }
+  .pickcard svg { flex: none; }
+  .pickcard.open { background: var(--fg); color: var(--card); }
+  .pickcard.open .muted { color: inherit; opacity: 0.8; }
+  .pickcard.open svg { transform: rotate(180deg); }
+  /* One row while closed, so the list starts right under the card button even in a low panel. */
+  .pickfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+  .pickbrand { margin: 0; flex: 1 1 0; min-width: 0; }
+  .pickbrand[open] { flex-basis: 100%; }
+  .pickbrand summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pickbrand summary { display: list-item; min-height: 44px; box-sizing: border-box; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--fg); }
+  [data-testid='pick-mix'] { margin: 8px 0; }
   .pickpair { display: flex; flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .pickpair span { width: 26px; height: 36px; }
   .shades { display: flex; flex: none; }
@@ -3348,6 +3393,8 @@
   .grab i { font-style: normal; color: var(--muted); }
   .body { display: flex; flex-direction: column; overflow: hidden auto; touch-action: pan-y pinch-zoom; overscroll-behavior: contain; padding: 0 12px; height: min(232px, 30dvh); }
   .body > * { flex: none; }
+  /* Scroll anchoring would hold what is below an opening list and push its start out of view. */
+  .body.noanchor { overflow-anchor: none; }
   .p-min .body { height: 0; }
   .p-full .body { height: 54dvh; }
   .app.empty .body { height: auto; flex: 1; }
