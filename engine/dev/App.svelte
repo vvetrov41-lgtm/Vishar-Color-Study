@@ -898,7 +898,10 @@
   /** Back to the choice of type, with the focus on the current one. */
   function toTypes() {
     if (bodyBox) bodyBox.scrollTop = 0;
-    document.querySelector<HTMLElement>('[data-testid=art-types] [aria-pressed=true]')?.focus({ preventScroll: true });
+    const type = document.querySelector<HTMLElement>('[data-testid=art-types] [aria-pressed=true]');
+    type?.focus({ preventScroll: true });
+    // Types wrap to several rows: on a small screen the lower ones start below the fold.
+    type?.scrollIntoView({ block: 'nearest' });
   }
   /** After a choice the brands, colours and matched paints come to the top of the panel. */
   let artResult = $state<HTMLDivElement>();
@@ -1875,7 +1878,7 @@
         {:else if !opened}
     <section class="card start">
       <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>{APP_NAME}</span></div>
-      <button class="paintentry" data-testid="start-paints" onclick={() => paintInput?.click()} aria-describedby="start-paints-hint">{t('art.matchTitle')}</button>
+      <button class="paintentry" data-testid="start-paints" onclick={() => paintInput?.click()} disabled={!engine || !!busy} aria-describedby="start-paints-hint">{t('art.matchTitle')}</button>
       <p class="muted" id="start-paints-hint">{t('start.paintsHint')}</p>
       <figure class="tri">
         <img src="start-sample.webp" alt="" width="800" height="600" />
@@ -3183,6 +3186,7 @@
   .strip button { flex: none; min-width: 76px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 6px; font-size: 13px; border-color: transparent; background: transparent; color: var(--muted); }
   .strip small { font-size: 11px; line-height: 1.15; max-width: 110px; text-align: center; }
   .strip canvas { width: 72px; height: 50px; object-fit: cover; border-radius: 6px; }
+  [data-testid='art-types'] button { scroll-margin-block: 8px; }
   .paintentry { width: 100%; min-height: 48px; font-weight: 600; margin-top: 10px; border-color: var(--fg); }
   .palthumb { display: flex; width: 72px; height: 50px; border-radius: 6px; overflow: hidden; }
   .palthumb i { flex: 1; }

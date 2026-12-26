@@ -465,6 +465,28 @@ try {
     check(await page.getByTestId('art-active').isVisible() && await page.locator('.body').getByText('· Golden ·').first().isVisible(), 'paints: the results name the chosen type and brand');
     await page.getByTestId('art-back').tap();
     check(await acrylic.evaluate((n) => n === document.activeElement) && (await acrylic.boundingBox()).y < 600, 'paints: back returns to the current type');
+    // A type from the lower rows: the way back must show it whole, not only focus it.
+    for (const [lang, type] of [['ru', 'colored-pencil'], ['de', 'alcohol-marker']]) {
+      if (lang === 'de') { await page.evaluate(() => localStorage.setItem('vishar.lang', 'de')); await page.reload(); await page.locator('.modes [data-mode=color]:enabled').tap({ timeout: 30000 }); }
+      const low = page.locator(`[data-type=${type}]`);
+      await low.tap();
+      await page.locator(`[data-testid=art-brands] button`).first().waitFor({ timeout: 30000 });
+      await page.waitForTimeout(500);
+      await page.getByTestId('art-back').tap();
+      const seen = await low.evaluate((n) => {
+        const r = n.getBoundingClientRect(), v = n.closest('.body').getBoundingClientRect();
+        const hit = (y) => n.contains(document.elementFromPoint(r.x + r.width / 2, y));
+        return { focus: n === document.activeElement, inside: r.top >= v.top - 1 && r.bottom <= v.bottom + 1, hit: hit(r.top + 2) && hit(r.bottom - 2), bottom: Math.round(r.bottom), panel: Math.round(v.bottom) };
+      });
+      check(seen.focus && seen.inside && seen.hit, `paints: ${lang} ${type} is whole after back ${JSON.stringify(seen)}`);
+    }
+    await page.evaluate(() => localStorage.setItem('vishar.lang', 'ru'));
+    await page.reload();
+    await page.locator('.modes [data-mode=color]:enabled').tap({ timeout: 30000 });
+    await golden.waitFor({ timeout: 30000 }).catch(() => {});
+    await acrylic.tap();
+    await golden.waitFor({ timeout: 30000 });
+    await golden.tap();
     await page.waitForTimeout(1500);
     await page.reload();
     await page.locator('.modes [data-mode=color]:enabled').tap({ timeout: 30000 });
