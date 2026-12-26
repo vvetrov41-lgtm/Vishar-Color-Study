@@ -302,6 +302,8 @@ export const ko: Record<keyof typeof ru, string> = {
   'sample.size': '샘플 크기',
   'art.matchTitle': '물감 찾기',
   'art.steps': '물감 종류를 고르고, 원하면 브랜드도 고르세요. 사진 색 아래에 가장 가까운 물감이 나타납니다.',
+  'art.backToTypes': '다른 물감 종류',
+  'start.paintsHint': '사진을 열면 그 색에 가장 가까운 물감을 볼 수 있습니다.',
   'art.paints': '화구',
   'art.none': '맞추지 않음',
   'art.acrylic': '아크릴',

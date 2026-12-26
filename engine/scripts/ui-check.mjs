@@ -442,6 +442,59 @@ try {
     check(await page.locator('.app.p-half .big').isVisible(), 'W1: a tap shows the colour card');
     await ctx.close();
   }
+  // Paint matching from the start screen on a small phone: photo → type → brand → back → reload.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`http://localhost:${PORT}/`);
+    await page.waitForFunction(() => window.__engineDev, null, { timeout: 30000 });
+    const entry = page.getByTestId('start-paints'), at = await entry.boundingBox();
+    check(!!at && at.y + at.height < 600, 'paints: the start screen offers paint matching without scrolling');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), entry.tap()]);
+    await chooser.setFiles('test/fixtures/flash_1k.png');
+    const acrylic = page.locator('[data-type=acrylic]');
+    await acrylic.waitFor({ timeout: 30000 });
+    const chip = await acrylic.boundingBox();
+    check(!!chip && chip.y + chip.height < 600 && await page.locator('.modes [data-mode=color]').getAttribute('aria-current') === 'page', 'paints: the photo lands on the paint types, in view');
+    await acrylic.tap();
+    const golden = page.locator('[data-testid=art-brands] button', { hasText: 'Golden' });
+    await golden.waitFor({ timeout: 30000 });
+    await golden.tap();
+    await page.waitForTimeout(500);
+    check(await page.getByTestId('art-active').isVisible() && await page.locator('.body').getByText('· Golden ·').first().isVisible(), 'paints: the results name the chosen type and brand');
+    await page.getByTestId('art-back').tap();
+    check(await acrylic.evaluate((n) => n === document.activeElement) && (await acrylic.boundingBox()).y < 600, 'paints: back returns to the current type');
+    // A type from the lower rows: the way back must show it whole, not only focus it.
+    for (const [lang, type] of [['ru', 'colored-pencil'], ['de', 'alcohol-marker']]) {
+      if (lang === 'de') { await page.evaluate(() => localStorage.setItem('vishar.lang', 'de')); await page.reload(); await page.locator('.modes [data-mode=color]:enabled').tap({ timeout: 30000 }); }
+      const low = page.locator(`[data-type=${type}]`);
+      await low.tap();
+      await page.locator(`[data-testid=art-brands] button`).first().waitFor({ timeout: 30000 });
+      await page.waitForTimeout(500);
+      await page.getByTestId('art-back').tap();
+      const seen = await low.evaluate((n) => {
+        const r = n.getBoundingClientRect(), v = n.closest('.body').getBoundingClientRect();
+        const hit = (y) => n.contains(document.elementFromPoint(r.x + r.width / 2, y));
+        return { focus: n === document.activeElement, inside: r.top >= v.top - 1 && r.bottom <= v.bottom + 1, hit: hit(r.top + 2) && hit(r.bottom - 2), bottom: Math.round(r.bottom), panel: Math.round(v.bottom) };
+      });
+      check(seen.focus && seen.inside && seen.hit, `paints: ${lang} ${type} is whole after back ${JSON.stringify(seen)}`);
+    }
+    await page.evaluate(() => localStorage.setItem('vishar.lang', 'ru'));
+    await page.reload();
+    await page.locator('.modes [data-mode=color]:enabled').tap({ timeout: 30000 });
+    await golden.waitFor({ timeout: 30000 }).catch(() => {});
+    await acrylic.tap();
+    await golden.waitFor({ timeout: 30000 });
+    await golden.tap();
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await page.locator('.modes [data-mode=color]:enabled').tap({ timeout: 30000 });
+    await golden.waitFor({ timeout: 30000 });
+    check(await golden.getAttribute('aria-pressed') === 'true' && await acrylic.getAttribute('aria-pressed') === 'true', 'paints: the choice survives a reload');
+    check(errors.length === 0, `paints: no page errors ${errors.join(' | ')}`);
+    await ctx.close();
+  }
   // Brand and first run: language first, wordmark, tips per section, about.
   for (const [device, viewport] of [['iPhone', { width: 390, height: 844 }], ['iPad', { width: 834, height: 1194 }]]) {
     const ctx = await browser.newContext({ viewport, locale: 'en-US', serviceWorkers: 'block', firstRun: true });

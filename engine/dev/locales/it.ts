@@ -302,6 +302,8 @@ export const it: Record<keyof typeof ru, string> = {
   'sample.size': 'Dimensione campione',
   'art.matchTitle': 'Trova i colori',
   'art.steps': 'Scegli il tipo di colore, poi la marca se vuoi. Sotto le tinte della foto compaiono i colori più vicini.',
+  'art.backToTypes': 'Altro tipo di colore',
+  'start.paintsHint': 'Apri una foto e vedi i colori più vicini alle sue tinte.',
   'art.paints': 'Colori d’arte',
   'art.none': 'non abbinare',
   'art.acrylic': 'Acrilico',

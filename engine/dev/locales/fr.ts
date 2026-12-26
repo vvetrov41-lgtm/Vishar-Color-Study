@@ -302,6 +302,8 @@ export const fr: Record<keyof typeof ru, string> = {
   'sample.size': 'Taille d’échantillon',
   'art.matchTitle': 'Trouver les peintures',
   'art.steps': 'Choisis le type de peinture, puis la marque si tu veux. Les peintures les plus proches apparaissent sous les couleurs de la photo.',
+  'art.backToTypes': 'Autre type de peinture',
+  'start.paintsHint': 'Ouvre une photo pour voir les peintures les plus proches de ses couleurs.',
   'art.paints': 'Peintures',
   'art.none': 'ne pas associer',
   'art.acrylic': 'Acrylique',
