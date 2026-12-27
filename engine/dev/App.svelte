@@ -27,8 +27,6 @@
   import { basisOf, followEdits } from './print';
   import { History } from './history';
   import { editSummary, isIdentity, NO_EDITS, type PhotoEdits } from '../src/core/edit';
-  // The author's profile, a small link under the title. Empty url hides it.
-  const INSTAGRAM = { url: 'https://www.instagram.com/vladimir_vishar/', handle: '@vladimir_vishar' };
   import { i18n, LANGS, num, needsLangChoice, plural, setLang, t, type Key, type Lang } from './i18n.svelte';
   import { DEFAULT_GRID, gridGeometry, type GridParams } from '../src/core/grid';
   import { askPersist, DRAFT, deleteProject, getProject, inMemory, exportProjectFile, getBlob, importProjectFile, listProjects, renameProject, saveProject, saveView, storageInfo, type ProjectMeta, type StorageInfo } from './projects';
@@ -110,6 +108,7 @@
   // Opened from the home screen already: the install step has nothing to say.
   const installed = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
   let help = $state(false);
+  let helpAbout = $state(false);
 
   // Drawing grid: on screen over the photo and, when asked, burnt into the exported PNG.
   type GridColor = 'white' | 'black' | 'accent';
@@ -1819,7 +1818,7 @@
       <button class="icon" onclick={() => travel(true)} disabled={!histFlags.redo || working} aria-label={t('top.redo')} title={t('top.redo')}>↷</button>
     {/if}
     <button class="icon wide" onclick={() => { shelf = true; void refreshProjects(); }}>{t('proj.title')}</button>
-    <button class="icon" onclick={() => (help = true)} aria-label={t('intro.open')} title={t('intro.open')}>?</button>
+    <button class="icon" onclick={() => { helpAbout = false; help = true; }} aria-label={t('intro.open')} title={t('intro.open')}>?</button>
   </header>
 
   <div class="stagebox">
@@ -1954,6 +1953,7 @@
         <label class="btn" for="project-input">{t('start.openFile')}</label>
       </div>
       <p class="muted">{t('start.private')}</p>
+      <p class="beta-note">{t('start.beta')} <button type="button" class="link beta-about" onclick={() => { helpAbout = true; help = true; }}>{t('about.project')}</button></p>
       <p class="label">{t('start.samples')}</p>
       <div class="chips">
         {#each SAMPLES as [key, url]}
@@ -1965,7 +1965,6 @@
           {/each}
         {/if}
       </div>
-      {#if INSTAGRAM.url}<p><a class="social" href={INSTAGRAM.url} target="_blank" rel="noopener noreferrer">{INSTAGRAM.handle}</a></p>{/if}
     </section>
         {:else}
     <div class="openbar" class:hide={mode !== 'photo'}>
@@ -2974,7 +2973,7 @@
   </section>
     </div>
   {/if}
-  {#if help}<Help section={mode} {installed} onclose={() => (help = false)} />{/if}
+  {#if help}<Help section={mode} {installed} showAbout={helpAbout} onclose={() => { help = false; helpAbout = false; }} />{/if}
 
   {#if hint && hints[hint]}
     <div class="sheet" role="dialog" aria-label={hints[hint][0]}>
@@ -3312,8 +3311,8 @@
   .brand { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
   .brand img { border-radius: 7px; flex: none; }
   .title { min-width: 0; display: flex; flex-direction: column; }
-  .social { font-size: 11px; line-height: 1.2; color: var(--muted); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .social:hover, .social:focus-visible { color: var(--accent); text-decoration: underline; }
+  .beta-note { margin: 6px 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .beta-about { font-size: inherit; min-height: 24px; }
   .brand h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 18px; }
   .lang button { font-size: 12px; padding: 4px 8px; }
   .round { width: 32px; height: 32px; border-radius: 50%; padding: 0; font-weight: 700; flex: none; }
