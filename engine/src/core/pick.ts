@@ -17,6 +17,9 @@ export const PICK_USABLE = 5;
 
 export interface PickMatch { id: string; name: string; code: string; brand: string; line: string; hex: string; dE: number; /** Colour read from a photo of the bottle or swatch, not published by the maker. */ byPhoto: boolean }
 
+/** A shade's name with the maker's code. With the line it names one tube: brands repeat names across lines. */
+export const shadeName = (p: { name: string; code: string }) => (p.code ? `${p.name} (${p.code})` : p.name);
+
 export const pickArt = (cat: ArtCatalogue, type: string, brand: string, lab: Lab): PickMatch[] =>
   nearestPaints(cat, { type, brand, tint: false }, lab, PICK_COUNT)
     .map(({ paint: p, dE }) => ({ id: p.id, name: p.name, code: p.code, brand: p.brand, line: p.line, hex: p.hex, dE, byPhoto: p.conf !== 'm' }));

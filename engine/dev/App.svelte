@@ -9,7 +9,7 @@
   import { DEFAULT_VIEW, type ViewState } from '../src/core/view';
   import { DEFAULT_TATTOO, SKIN_TONES, type TattooTool } from '../src/core/tattoo';
   import { NEUTRAL, OWN_TONE, skinRgb, tileAt, type Calibration } from '../src/core/skin';
-  import { artPool, pickArt, pickInks, pickMixesLater, PICK_CLOSE, type PickMatch } from '../src/core/pick';
+  import { artPool, pickArt, pickInks, pickMixesLater, PICK_CLOSE, shadeName, type PickMatch } from '../src/core/pick';
   import { inSet, nearestPaints, paintAlternatives, parseArtCatalogue, type ArtCatalogue, type ArtPaint, type ArtSet } from '../src/core/artpaints';
   import { findRecipes, matchLevel, MIXABLE_TYPES, type Recipes } from '../src/core/mixing';
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
@@ -3039,11 +3039,11 @@
 {#snippet pickRow(target: string, m: PickMatch)}
   <div class="inkrow" data-testid="pick-row">
     <span class="pickpair"><span style="background: {target}" title={t('mix.target')}></span><span style="background: {m.hex}"></span></span>
-    <span>{m.name}{m.code ? ` (${m.code})` : ''} <span class="muted">· {m.brand} · {m.line}{m.byPhoto ? ` · ${t('pig.byPhoto')}` : ''}</span><br><b>{t(`mix.${matchLevel(m.dE)}` as Key)}</b> <span class="muted">· ΔE00 {num(m.dE)}</span></span>
+    <span>{shadeName(m)} <span class="muted">· {m.brand} · {m.line}{m.byPhoto ? ` · ${t('pig.byPhoto')}` : ''}</span><br><b>{t(`mix.${matchLevel(m.dE)}` as Key)}</b> <span class="muted">· ΔE00 {num(m.dE)}</span></span>
   </div>
 {/snippet}
 
-{#snippet mixBlock(target: string, brand: string, single: number, key: string, pool: () => { id: string; lab: [number, number, number] }[], lab: [number, number, number], shade: (id: string) => { name: string; hex: string } | undefined)}
+{#snippet mixBlock(target: string, brand: string, single: number, key: string, pool: () => { id: string; lab: [number, number, number] }[], lab: [number, number, number], shade: (id: string) => { name: string; code: string; line: string; hex: string } | undefined)}
   <details class="pickbrand" data-testid="pick-mix">
     <summary>{t('pick.mixes')}</summary>
     <p class="muted">{t('pick.mixFrom', { b: brand })}</p>
@@ -3053,7 +3053,7 @@
           <div class="inkrow pickmixhead"><span class="pickpair"><span style="background: {target}" title={t('mix.target')}></span><span style="background: {r.hex}" title={t('mix.result')}></span></span><span class="muted">ΔE00 {num(r.dE)}</span></div>
           {#each r.parts as part}
             {@const k = shade(part.id)}
-            <div class="inkrow"><span class="dot" style="background: {k?.hex}"></span><span><b>{t('mix.parts', { n: part.parts ?? 1 })}</b> {k?.name}</span></div>
+            <div class="inkrow"><span class="dot" style="background: {k?.hex}"></span><span><b>{t('mix.parts', { n: part.parts ?? 1 })}</b> {k && shadeName(k)} <span class="muted">· {k?.line}</span></span></div>
           {/each}
         </div>
       {:else}
@@ -3246,7 +3246,7 @@
   .inkline .inkrow { flex: 1; }
   .inkmix .muted { margin: 6px 0; }
   .mixrow { box-sizing: border-box; }
-  div[data-testid='pick-row'], .pickmixhead { box-sizing: border-box; }
+  div[data-testid='pick-row'], [data-testid='pick-mix'] .inkrow { box-sizing: border-box; }
   /* A plain full-width row: 44px to tap, a thin line above, no frame or margins of its own. */
   .pickcard { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; margin: 0; padding: 4px 2px; text-align: left; color: var(--fg); background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
   .pickcard b { font-size: 16px; }
