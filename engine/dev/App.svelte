@@ -9,6 +9,7 @@
   import { DEFAULT_VIEW, type ViewState } from '../src/core/view';
   import { DEFAULT_TATTOO, SKIN_TONES, type TattooTool } from '../src/core/tattoo';
   import { NEUTRAL, OWN_TONE, skinRgb, tileAt, type Calibration } from '../src/core/skin';
+  import { artPool, pickArt, pickInks, pickMixesLater, PICK_CLOSE, type PickMatch } from '../src/core/pick';
   import { inSet, nearestPaints, paintAlternatives, parseArtCatalogue, type ArtCatalogue, type ArtPaint, type ArtSet } from '../src/core/artpaints';
   import { findRecipes, matchLevel, MIXABLE_TYPES, type Recipes } from '../src/core/mixing';
   import { loadMine, MAX_MINE, palettePreset, PRESETS, saveMine, setKey } from '../src/core/artpalette';
@@ -911,15 +912,16 @@
     if (!artResult || !bodyBox) return;
     bodyBox.scrollTop += artResult.getBoundingClientRect().top - bodyBox.getBoundingClientRect().top - 8;
   }
-  async function loadArtCat() {
-    if (!artSet.type || artCat) return;
+  /** `any`: the catalogue is wanted even with no paint type chosen for the palette. */
+  async function loadArtCat(any = false) {
+    if ((!artSet.type && !any) || artCat) return;
     artErr = '';
     try {
       const res = await fetch('art-paints.json');
       if (!res.ok) throw new Error(`${res.status}`);
       artCat = parseArtCatalogue(await res.json());
       // A stored brand the catalogue no longer has would hide every paint.
-      if (artSet.brand && !artCat.paints.some((p) => p.type === artSet.type && p.brand === artSet.brand)) artSet = { ...artSet, brand: '' };
+      if (artSet.type && artSet.brand && !artCat.paints.some((p) => p.type === artSet.type && p.brand === artSet.brand)) artSet = { ...artSet, brand: '' };
     } catch (e) {
       artErr = t('art.loadFailed', { e: errText(e) });
     }
@@ -969,6 +971,50 @@
     mixBusy = true;
     await new Promise((r) => setTimeout(r, 30));
     try { inkMix = { key, r: inkMixRecipes(lab, pool) }; } finally { mixBusy = false; }
+  }
+
+  // Фото → pipette: paints for the picked colour. Kept apart from the palette and tattoo
+  // settings, so choosing here changes neither the image nor those screens.
+  const PICK_KEY = 'vishar.pickMatch';
+  let pickSet = $state<{ type: string; artBrand: string; inkBrand: string }>((() => {
+    const d = { type: '', artBrand: '', inkBrand: '' };
+    try {
+      const v = JSON.parse(localStorage.getItem(PICK_KEY) ?? '{}');
+      return { type: ART_TYPES.some(([id]) => id === v.type) ? v.type : '', artBrand: String(v.artBrand ?? ''), inkBrand: INK_BRANDS.includes(v.inkBrand) ? v.inkBrand : '' };
+    } catch { return d; }
+  })());
+  $effect(() => { try { localStorage.setItem(PICK_KEY, JSON.stringify(pickSet)); } catch { /* private mode */ } });
+  let pickOpen = $state({ art: false, ink: false });
+  const pickType = $derived(pickSet.type || artSet.type || 'acrylic');
+  const pickBrands = $derived(artCat ? [...new Set(artCat.paints.filter((p) => p.type === pickType).map((p) => p.brand))].sort() : []);
+  const pickBrand = $derived(pickBrands.includes(pickSet.artBrand) ? pickSet.artBrand : '');
+  const brandOptions = (brands: string[]) => [['', t('common.allBrands')], ...brands.map((b) => [b, b])];
+  /** Puts a section's button at the top of the panel, so its list starts right under it. */
+  async function showPick(k: 'art' | 'ink') {
+    await tick();
+    const btn = document.getElementById(`pick-${k}-btn`);
+    if (btn && bodyBox) bodyBox.scrollTop += btn.getBoundingClientRect().top - bodyBox.getBoundingClientRect().top - 4;
+  }
+  /** Counts what the user did last, so a slow first load cannot scroll over a newer action. */
+  let pickIntent = 0;
+  async function togglePick(k: 'art' | 'ink') {
+    const intent = ++pickIntent;
+    const btn = document.getElementById(`pick-${k}-btn`), was = btn?.getBoundingClientRect().top ?? 0;
+    pickOpen[k] = !pickOpen[k];
+    if (pickOpen[k]) {
+      // The catalogue first: the panel cannot scroll to a list that is not there yet.
+      if (k === 'art' && !artCat) await loadArtCat(true);
+      if (intent === pickIntent && pickOpen[k]) await showPick(k);
+    } else {
+      await tick();
+      // Closing leaves the button where the finger is.
+      if (btn && bodyBox) bodyBox.scrollTop += btn.getBoundingClientRect().top - was;
+    }
+  }
+  let pickMix = $state<{ key: string; list: Recipes['simple'] } | null>(null);
+  async function runPickMix(pool: () => { id: string; lab: [number, number, number] }[], lab: [number, number, number], single: number, key: string) {
+    mixBusy = true;
+    try { pickMix = { key, list: await pickMixesLater(pool, lab, single, () => new Promise((r) => setTimeout(r, 30))) }; } finally { mixBusy = false; }
   }
 
   // Ink whose alternatives are open in Тату → Пигменты.
@@ -1332,7 +1378,7 @@
   /** Each section keeps its own place in the panel until another photo is opened. */
   const scrolls = new Map<Section, number>();
   // The panel is not there while printing, so the place is taken on the way out.
-  const keepScroll = () => { if (bodyBox?.isConnected) scrolls.set(section, bodyBox.scrollTop); };
+  const keepScroll = () => { pickIntent++; if (bodyBox?.isConnected) scrolls.set(section, bodyBox.scrollTop); };
   function openSection(v: Section) {
     error = '';
     keepScroll();
@@ -1878,7 +1924,7 @@
           <i aria-hidden="true">{panel === 'full' ? '▾' : '▴'}</i>
         </button>
       {/if}
-      <div class="body" bind:this={bodyBox}>
+      <div class="body" class:noanchor={section === 'original'} bind:this={bodyBox}>
         {#if opened && section !== 'palette'}{@render tipCard()}{/if}
         {#if !opened && needLang}
     <section class="card start langstep">
@@ -2600,6 +2646,49 @@
             </div>
           {/each}
         {/if}
+      {:else if section === 'original'}
+        <div data-testid="pick-art">
+          {@render pickCard('art', t('pick.art'))}
+          {#if pickOpen.art}
+            <div id="pick-art-body">
+              <div class="pickfilters">
+                {@render pickFilter('art', t('pick.type', { m: t(ART_TYPES.find(([v]) => v === pickType)![1]) }), ART_TYPES.map(([v, key]) => [v, t(key)]), pickType, (v) => (pickSet = { ...pickSet, type: v, artBrand: '' }))}
+                {#if artCat}{@render pickFilter('art', t('pick.brand', { b: pickBrand || t('common.allBrands') }), brandOptions(pickBrands), pickBrand, (b) => (pickSet = { ...pickSet, artBrand: b }))}{/if}
+              </div>
+              {#if artErr}<p class="warn">{artErr}</p><button onclick={() => loadArtCat(true)}>{t('pick.retry')}</button>
+              {:else if !artCat}<p class="muted">{t('art.loading')}</p>
+              {:else}
+                {@const list = pickArt(artCat, pickType, pickBrand, c.lab)}
+                {#each list as m}{@render pickRow(c.codes.HEX, m)}{/each}
+                <p class="muted">{t('pick.artLimit')}</p>
+                {#if list[0] && list[0].dE > PICK_CLOSE}
+                  {#if MIXABLE_TYPES.includes(pickType)}
+                    {@const brand = pickBrand || list[0].brand}
+                    {@render mixBlock(c.codes.HEX, brand, list[0].dE, `${c.codes.HEX}|${pickType}|${brand}`, () => artPool(artCat!, pickType, brand), c.lab, (id) => paintById(id))}
+                  {:else}<p class="muted">{t('pick.mixNoType')}</p>{/if}
+                {/if}
+              {/if}
+              <p class="muted">{t('pick.hint')} {@render i('pickMatch')}</p>
+            </div>
+          {/if}
+        </div>
+        <div data-testid="pick-ink">
+          {@render pickCard('ink', t('pick.ink'))}
+          {#if pickOpen.ink}
+            {@const list = pickInks(pickSet.inkBrand, c.lab)}
+            <div id="pick-ink-body">
+              <div class="pickfilters">
+                {@render pickFilter('ink', t('pick.brand', { b: pickSet.inkBrand || t('common.allBrands') }), brandOptions(INK_BRANDS), pickSet.inkBrand, (b) => (pickSet = { ...pickSet, inkBrand: b }))}
+              </div>
+              {#each list as m}{@render pickRow(c.codes.HEX, m)}{/each}
+              <p class="muted">{t('pick.inkLimit')}</p>
+              {#if list[0] && list[0].dE > PICK_CLOSE}
+                <p class="muted" data-testid="pick-norecipe">{t('pick.inkNoRecipe')}</p>
+              {/if}
+              <p class="muted">{t('pick.hint')} {@render i('pickMatch')}</p>
+            </div>
+          {/if}
+        </div>
       {:else if artOn}
         <p class="muted">{t('card.nearestPaints')}</p>
         {#each nearestPaints(artCat!, artSet, c.lab, 3) as m}{@render paintRow(m.paint, m.dE)}{/each}
@@ -2931,6 +3020,51 @@
   {/if}
 {/snippet}
 
+{#snippet pickCard(k: 'art' | 'ink', title: string)}
+  <button class="pickcard" class:open={pickOpen[k]} id="pick-{k}-btn" aria-expanded={pickOpen[k]} aria-controls={pickOpen[k] ? `pick-${k}-body` : undefined} onclick={() => togglePick(k)}>
+    <b>{title}</b>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+  </button>
+{/snippet}
+
+{#snippet pickFilter(k: 'art' | 'ink', label: string, options: string[][], chosen: string, choose: (v: string) => void)}
+  <details class="pickbrand">
+    <summary>{label}</summary>
+    <div class="seg" role="group" aria-label={label}>
+      {#each options as [v, name]}<button data-type={v} class:active={chosen === v} aria-pressed={chosen === v} onclick={(e) => { (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; choose(v); void showPick(k); }}>{name}</button>{/each}
+    </div>
+  </details>
+{/snippet}
+
+{#snippet pickRow(target: string, m: PickMatch)}
+  <div class="inkrow" data-testid="pick-row">
+    <span class="pickpair"><span style="background: {target}" title={t('mix.target')}></span><span style="background: {m.hex}"></span></span>
+    <span>{m.name}{m.code ? ` (${m.code})` : ''} <span class="muted">· {m.brand} · {m.line}{m.byPhoto ? ` · ${t('pig.byPhoto')}` : ''}</span><br><b>{t(`mix.${matchLevel(m.dE)}` as Key)}</b> <span class="muted">· ΔE00 {num(m.dE)}</span></span>
+  </div>
+{/snippet}
+
+{#snippet mixBlock(target: string, brand: string, single: number, key: string, pool: () => { id: string; lab: [number, number, number] }[], lab: [number, number, number], shade: (id: string) => { name: string; hex: string } | undefined)}
+  <details class="pickbrand" data-testid="pick-mix">
+    <summary>{t('pick.mixes')}</summary>
+    <p class="muted">{t('pick.mixFrom', { b: brand })}</p>
+    {#if pickMix?.key === key}
+      {#each pickMix.list as r}
+        <div class="recipe">
+          <div class="inkrow pickmixhead"><span class="pickpair"><span style="background: {target}" title={t('mix.target')}></span><span style="background: {r.hex}" title={t('mix.result')}></span></span><span class="muted">ΔE00 {num(r.dE)}</span></div>
+          {#each r.parts as part}
+            {@const k = shade(part.id)}
+            <div class="inkrow"><span class="dot" style="background: {k?.hex}"></span><span><b>{t('mix.parts', { n: part.parts ?? 1 })}</b> {k?.name}</span></div>
+          {/each}
+        </div>
+      {:else}
+        <p class="muted">{t('pick.mixNone', { de: num(single) })}</p>
+      {/each}
+    {:else}
+      <button class="primary" disabled={mixBusy} onclick={() => runPickMix(pool, lab, single, key)}>{mixBusy ? t('mix.busy') : t('mix.run')}</button>
+    {/if}
+  </details>
+{/snippet}
+
 {#snippet i(key: string)}
   <span class="i" role="button" tabindex="0" aria-label={hints[key]?.[0] ? `${t('common.whatIs')}: ${hints[key][0]}` : t('common.whatIs')}
     onclick={(e) => { e.preventDefault(); e.stopPropagation(); hint = hint === key ? null : key; }}
@@ -3112,6 +3246,21 @@
   .inkline .inkrow { flex: 1; }
   .inkmix .muted { margin: 6px 0; }
   .mixrow { box-sizing: border-box; }
+  div[data-testid='pick-row'], .pickmixhead { box-sizing: border-box; }
+  /* A plain full-width row: 44px to tap, a thin line above, no frame or margins of its own. */
+  .pickcard { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; margin: 0; padding: 4px 2px; text-align: left; color: var(--fg); background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+  .pickcard b { font-size: 16px; }
+  .pickcard svg { flex: none; }
+  .pickcard.open svg { transform: rotate(180deg); }
+  /* One row while closed, so the list starts right under the card button even in a low panel. */
+  .pickfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+  .pickbrand { margin: 0; flex: 1 1 0; min-width: 0; }
+  .pickbrand[open] { flex-basis: 100%; }
+  .pickbrand summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pickbrand summary { display: list-item; min-height: 44px; box-sizing: border-box; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--fg); }
+  [data-testid='pick-mix'] { margin: 8px 0; }
+  .pickpair { display: flex; flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .pickpair span { width: 26px; height: 36px; }
   .shades { display: flex; flex: none; }
   .shades .dot + .dot { margin-left: -8px; }
   .alt { margin: 4px 0; padding: 0 12px; font-size: 16px; }
@@ -3244,6 +3393,8 @@
   .grab i { font-style: normal; color: var(--muted); }
   .body { display: flex; flex-direction: column; overflow: hidden auto; touch-action: pan-y pinch-zoom; overscroll-behavior: contain; padding: 0 12px; height: min(232px, 30dvh); }
   .body > * { flex: none; }
+  /* Scroll anchoring would hold what is below an opening list and push its start out of view. */
+  .body.noanchor { overflow-anchor: none; }
   .p-min .body { height: 0; }
   .p-full .body { height: 54dvh; }
   .app.empty .body { height: auto; flex: 1; }
