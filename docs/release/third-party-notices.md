@@ -130,9 +130,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @capacitor/synapse 1.0.4 (ISC) — LICENSE.md
+### @capacitor/synapse 1.0.4 — metadata ISC / supplied MIT text (unresolved)
 
-Filesystem imports exposeSynapse. Supplier file SHA-256 `de884404585ed20280150b0768082b6004d3548aaa0d6e596d6bfa0538ab331d`.
+Filesystem imports exposeSynapse. The installed package.json declares ISC, but its supplied LICENSE.md is headed MIT License (the same supplied text as the Filesystem and ION packages). This discrepancy remains unresolved: retain the exact supplied notice below and confirm the applicable terms against the upstream package release before distributing. This packet does not adjudicate the licence. Supplier file SHA-256 `de884404585ed20280150b0768082b6004d3548aaa0d6e596d6bfa0538ab331d`.
 
 ```text
 MIT License
