@@ -8,12 +8,14 @@
   interface Props {
     section: HelpSection;
     installed: boolean;
+    showAbout?: boolean;
     onclose(): void;
   }
 
-  let { section, installed, onclose }: Props = $props();
+  let { section, installed, showAbout = false, onclose }: Props = $props();
 
   let dlg = $state<HTMLDialogElement>();
+  let aboutTitle = $state<HTMLHeadingElement>();
 
   const groups = $derived(
     HELP_SECTIONS.map((key) => ({
@@ -28,6 +30,10 @@
     if (!d) return;
     const opener = document.activeElement as HTMLElement | null;
     if (!d.open) d.showModal();
+    if (showAbout && aboutTitle) {
+      aboutTitle.focus({ preventScroll: true });
+      aboutTitle.scrollIntoView({ block: 'start' });
+    }
     return () => {
       if (d.open) d.close();
       opener?.focus?.();
@@ -87,6 +93,13 @@
       <picture><source srcset="wordmark-white.webp" media="(prefers-color-scheme: dark)" /><img src="wordmark-black.webp" alt="Vishar" width="900" height="600" loading="lazy" /></picture>
       <p>{APP_NAME} · {t('about.version')} {__ENGINE_VERSION__}</p>
       <p>{t('start.private')}</p>
+      <h3 tabindex="-1" bind:this={aboutTitle}>{t('about.project')}</h3>
+      <p>{t('about.development')}</p>
+      <p>{t('about.feedback')}</p>
+      <div class="about-links">
+        <a href="https://www.instagram.com/vladimir_vishar/" target="_blank" rel="noopener noreferrer">{t('about.instagram')}: @vladimir_vishar</a>
+        <a href="https://vishartattoo.com/" target="_blank" rel="noopener noreferrer">{t('about.website')}: vishartattoo.com</a>
+      </div>
     </footer>
   </div>
 </dialog>
@@ -94,6 +107,10 @@
 <style>
   .about { text-align: center; color: var(--muted); font-size: 13px; }
   .about img { width: 180px; height: auto; }
+  .about h3 { margin: 16px 0 6px; font-size: 15px; color: var(--fg); }
+  .about p { line-height: 1.45; }
+  .about-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; }
+  .about-links a { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
   dialog.help {
     /* Bottom sheet on narrow screens. */
     position: fixed;
