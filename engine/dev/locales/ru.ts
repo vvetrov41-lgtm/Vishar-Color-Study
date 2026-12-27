@@ -46,6 +46,8 @@ export const ru = {
   'about.feedback': "Нашли ошибку или есть идея? Напишите мне в Instagram. Подписываясь на мой профиль, вы помогаете развитию проекта.",
   'about.instagram': "Instagram",
   'about.website': "Мой сайт",
+  'about.privacy': "Политика конфиденциальности",
+  'about.support': "Поддержка",
   'start.open': 'Открыть фото',
   'start.camera': 'Камера',
   'start.newPhoto': 'Другое фото',

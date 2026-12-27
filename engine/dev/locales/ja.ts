@@ -45,6 +45,8 @@ export const ja: Record<keyof typeof ru, string> = {
   'about.feedback': "不具合やご提案があればInstagramでメッセージを送ってください。私の活動をフォローしていただけることも、プロジェクトの支援になります。",
   'about.instagram': "Instagram",
   'about.website': "私のウェブサイト",
+  'about.privacy': "プライバシーポリシー",
+  'about.support': "サポート",
   'start.open': '写真を開く',
   'start.camera': 'カメラ',
   'start.newPhoto': '別の写真',

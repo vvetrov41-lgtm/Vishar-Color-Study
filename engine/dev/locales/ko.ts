@@ -45,6 +45,8 @@ export const ko: Record<keyof typeof ru, string> = {
   'about.feedback': "오류를 발견했거나 아이디어가 있나요? 인스타그램으로 메시지를 보내 주세요. 제 작업을 팔로우하는 것도 프로젝트를 지원하는 방법입니다.",
   'about.instagram': "Instagram",
   'about.website': "제 웹사이트",
+  'about.privacy': "개인정보 처리방침",
+  'about.support': "지원",
   'start.open': '사진 열기',
   'start.camera': '카메라',
   'start.newPhoto': '다른 사진',

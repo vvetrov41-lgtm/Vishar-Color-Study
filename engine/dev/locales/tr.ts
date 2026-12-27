@@ -46,6 +46,8 @@ export const tr: Record<keyof typeof ru, string> = {
   'about.feedback': "Bir hata mı buldun ya da bir fikrin mi var? Instagram’dan bana yaz. Çalışmalarımı takip ederek projeye destek olabilirsin.",
   'about.instagram': "Instagram",
   'about.website': "Web sitem",
+  'about.privacy': "Gizlilik politikası",
+  'about.support': "Destek",
   'start.open': 'Fotoğraf aç',
   'start.camera': 'Kamera',
   'start.newPhoto': 'Başka fotoğraf',

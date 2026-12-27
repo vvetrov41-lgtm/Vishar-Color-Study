@@ -45,6 +45,8 @@ export const pt: Record<keyof typeof ru, string> = {
   'about.feedback': "Encontrou um erro ou tem uma ideia? Me mande uma mensagem no Instagram. Seguir meu trabalho é uma forma simples de apoiar o projeto.",
   'about.instagram': "Instagram",
   'about.website': "Meu site",
+  'about.privacy': "Política de privacidade",
+  'about.support': "Suporte",
   'start.open': 'Abrir foto',
   'start.camera': 'Câmera',
   'start.newPhoto': 'Outra foto',
