@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseArtCatalogue } from '../src/core/artpaints';
 import { srgbToLab } from '../src/core/color';
 import { deltaE2000 } from '../src/core/colorinfo';
-import { artPool, PICK_CLOSE, PICK_USABLE, pickArt, pickInks, pickMixes, pickMixesLater } from '../src/core/pick';
+import { artPool, PICK_CLOSE, PICK_USABLE, pickArt, pickInks, pickMixes, pickMixesLater, shadeName } from '../src/core/pick';
 import { inkById } from '../src/core/pigments';
 
 const cat = parseArtCatalogue(JSON.parse(readFileSync(new URL('../public/art-paints.json', import.meta.url), 'utf8')));
@@ -50,5 +50,16 @@ describe('paints for one picked colour', () => {
     const ids = new Set(artPool(cat, 'acrylic', 'Golden').map((p) => p.id)), found = await asked;
     expect(found.length).toBeGreaterThan(0);
     expect(found.every((r) => r.parts.every((p) => ids.has(p.id)))).toBe(true);
+  });
+
+  it('names each recipe shade so it cannot be taken for another line (Golden, RGB 200 120 120)', () => {
+    const lab = srgbToLab(200, 120, 120), set = cat.paints.filter((p) => p.type === 'acrylic' && p.brand === 'Golden');
+    const label = (p: (typeof set)[number]) => `${shadeName(p)} · ${p.line}`;
+    const parts = pickMixes(artPool(cat, 'acrylic', 'Golden'), lab, pickArt(cat, 'acrylic', 'Golden', lab)[0].dE)
+      .flatMap((r) => r.parts.map((part) => set.find((p) => p.id === part.id)!));
+    expect(parts.map(label)).toContain('Alizarin Crimson Hue (7450) · OPEN');
+    for (const p of parts) expect(set.filter((q) => label(q) === label(p))).toHaveLength(1);
+    expect(set.filter((p) => p.name === 'Alizarin Crimson Hue').map(label).sort())
+      .toEqual(['Alizarin Crimson Hue (1450) · Heavy Body', 'Alizarin Crimson Hue (2435) · Fluid', 'Alizarin Crimson Hue (7450) · OPEN']);
   });
 });
