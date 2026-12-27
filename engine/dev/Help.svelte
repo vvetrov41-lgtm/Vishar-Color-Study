@@ -1,5 +1,6 @@
 <script lang="ts">
   import { APP_NAME } from '../src/core/appname';
+  import { tick, untrack } from 'svelte';
   // Help sheet: a native <dialog> with the five sections; the one for the current screen is open.
   // Esc and the backdrop close it through onclose(); the opener gets focus back when it unmounts.
   import { i18n, t } from './i18n.svelte';
@@ -15,7 +16,13 @@
   let { section, installed, showAbout = false, onclose }: Props = $props();
 
   let dlg = $state<HTMLDialogElement>();
-  let aboutTitle = $state<HTMLHeadingElement>();
+  let title = $state<HTMLHeadingElement>();
+  let helpBody = $state<HTMLDivElement>();
+  let aboutLink = $state<HTMLButtonElement>();
+  // Initial entry from Start opens About itself; Help remains a distinct view.
+  let about = $state(untrack(() => showAbout));
+  let fromHelp = $state(false);
+  let helpScroll = 0;
 
   const groups = $derived(
     HELP_SECTIONS.map((key) => ({
@@ -30,20 +37,39 @@
     if (!d) return;
     const opener = document.activeElement as HTMLElement | null;
     if (!d.open) d.showModal();
-    if (showAbout && aboutTitle) {
-      aboutTitle.focus({ preventScroll: true });
-      aboutTitle.scrollIntoView({ block: 'start' });
-    }
+    if (untrack(() => about)) void focusAbout();
     return () => {
       if (d.open) d.close();
       opener?.focus?.();
     };
   });
 
+  async function focusAbout() {
+    await tick();
+    if (about && dlg?.open) title?.focus({ preventScroll: true });
+  }
+
+  function openAbout() {
+    helpScroll = helpBody?.scrollTop ?? 0;
+    fromHelp = true;
+    about = true;
+    void focusAbout();
+  }
+
+  async function backToHelp() {
+    about = false;
+    fromHelp = false;
+    await tick();
+    if (!about && dlg?.open && helpBody) {
+      helpBody.scrollTop = helpScroll;
+      aboutLink?.focus({ preventScroll: true });
+    }
+  }
+
   function onCancel(e: Event) {
-    // Esc: keep the dialog under the parent's control, then ask it to close.
     e.preventDefault();
-    onclose();
+    if (about && fromHelp) void backToHelp();
+    else onclose();
   }
 
   function onBackdrop(e: MouseEvent) {
@@ -60,11 +86,12 @@
   onclick={onBackdrop}
 >
   <header class="head">
-    <h2 id="help-title">{t('intro.open')}</h2>
+    {#if about && fromHelp}<button type="button" class="back" aria-label={t('intro.open')} title={t('intro.open')} onclick={backToHelp}>‹</button>{/if}
+    <h2 id="help-title" tabindex={about ? -1 : undefined} bind:this={title}>{t(about ? 'about.project' : 'intro.open')}</h2>
     <button type="button" class="close" aria-label={t('stage.exitFull')} title={t('stage.exitFull')} onclick={onclose}>×</button>
   </header>
 
-  <div class="body">
+  <div class="body" bind:this={helpBody} hidden={about}>
     {#each groups as group (group.key)}
       <details class="sec" name="help-sec" open={group.key === section}>
         <summary>{group.title}</summary>
@@ -93,21 +120,28 @@
       <picture><source srcset="wordmark-white.webp" media="(prefers-color-scheme: dark)" /><img src="wordmark-black.webp" alt="Vishar" width="900" height="600" loading="lazy" /></picture>
       <p>{APP_NAME} · {t('about.version')} {__ENGINE_VERSION__}</p>
       <p>{t('start.private')}</p>
-      <h3 tabindex="-1" bind:this={aboutTitle}>{t('about.project')}</h3>
+      <button type="button" class="about-link" bind:this={aboutLink} onclick={openAbout}>{t('about.project')}</button>
+    </footer>
+  </div>
+  {#if about}
+    <div class="body about page">
+      <picture><source srcset="wordmark-white.webp" media="(prefers-color-scheme: dark)" /><img src="wordmark-black.webp" alt="Vishar" width="900" height="600" loading="lazy" /></picture>
       <p>{t('about.development')}</p>
       <p>{t('about.feedback')}</p>
       <div class="about-links">
         <a href="https://www.instagram.com/vladimir_vishar/" target="_blank" rel="noopener noreferrer">{t('about.instagram')}: @vladimir_vishar</a>
         <a href="https://vishartattoo.com/" target="_blank" rel="noopener noreferrer">{t('about.website')}: vishartattoo.com</a>
       </div>
-    </footer>
-  </div>
+    </div>
+  {/if}
 </dialog>
 
 <style>
   .about { text-align: center; color: var(--muted); font-size: 13px; }
   .about img { width: 180px; height: auto; }
-  .about h3 { margin: 16px 0 6px; font-size: 15px; color: var(--fg); }
+  .about-link { min-height: 32px; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+  .about.page { padding: 16px 20px 24px; color: var(--fg); font-size: 14px; }
+  .about.page p { max-width: 32em; margin: 8px auto; }
   .about p { line-height: 1.45; }
   .about-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; }
   .about-links a { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
@@ -159,10 +193,12 @@
     flex: 0 0 auto;
   }
   .head h2 {
+    flex: 1;
     margin: 0;
     font-size: 1.1rem;
     font-weight: 600;
   }
+  .back { min-width: 32px; min-height: 32px; border: 0; background: none; color: var(--accent); font-size: 1.5rem; cursor: pointer; }
   .close {
     min-width: 44px;
     min-height: 44px;
@@ -175,6 +211,7 @@
     cursor: pointer;
   }
 
+  .body[hidden] { display: none; }
   .body {
     flex: 1 1 auto;
     min-height: 0;
