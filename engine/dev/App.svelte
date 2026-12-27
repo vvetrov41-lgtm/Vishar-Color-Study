@@ -1819,6 +1819,11 @@
     {/if}
     <button class="icon wide" onclick={() => { shelf = true; void refreshProjects(); }}>{t('proj.title')}</button>
     <button class="icon" onclick={() => { helpAbout = false; help = true; }} aria-label={t('intro.open')} title={t('intro.open')}>?</button>
+    {#if opened}
+      <button type="button" class="icon editor-about" onclick={() => { helpAbout = true; help = true; }} aria-label={t('about.project')} title={t('about.project')}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none" /></svg>
+      </button>
+    {/if}
   </header>
 
   <div class="stagebox">
@@ -3365,6 +3370,7 @@
   }
   .icon { padding: 0 8px; border-color: transparent; background: transparent; font-size: 20px; }
   .icon.wide { font-size: 14px; }
+  .editor-about { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; }
   .stagebox { grid-area: stage; position: relative; min-height: 0; }
   .stage.off { visibility: hidden; }
   .floating { position: absolute; left: 8px; right: 8px; top: 8px; margin: 0; padding: 0 0 0 10px; display: flex; align-items: center; gap: 8px; background: var(--card); border-radius: 8px; z-index: 3; }
