@@ -45,6 +45,8 @@ export const ko: Record<keyof typeof ru, string> = {
   'about.feedback': "Color Lab은 이제 막 개발을 시작한 독립 프로젝트입니다. 현재 무료로 제공되며 후원사는 없습니다. 여러분의 의견과 오류 제보는 어떤 기능이 부족하고 무엇을 개선해야 할지 파악하는 데 큰 도움이 됩니다. 프로젝트를 응원하고 싶다면 제 Instagram에서 만나 뵐 수 있으면 좋겠습니다.",
   'about.instagram': "Instagram",
   'about.website': "제 웹사이트",
+  'about.privacy': "개인정보 처리방침",
+  'about.support': "지원",
   'start.open': '사진 열기',
   'start.camera': '카메라',
   'start.newPhoto': '다른 사진',

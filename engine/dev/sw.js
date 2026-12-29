@@ -45,9 +45,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Page navigations: network first (fresh build), the cached shell when offline.
+  // Only the editor's root/index navigation may replace its offline shell.
+  // Standalone legal/support documents (and other non-app pages) go directly
+  // to the network; neither their successful response nor an offline fallback
+  // may masquerade as the editor.
   if (req.mode === 'navigate') {
     const shell = new URL('./', self.registration.scope).href;
+    const rootPath = new URL(shell).pathname;
+    if (url.pathname !== rootPath && url.pathname !== rootPath + 'index.html') return;
     event.respondWith(
       fetch(req)
         .then(async (resp) => {

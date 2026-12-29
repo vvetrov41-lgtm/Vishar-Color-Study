@@ -46,6 +46,8 @@ export const en: Record<keyof typeof ru, string> = {
   'about.feedback': "Color Lab is an independent project in its early stages. It’s currently free and has no sponsors. Your feedback and bug reports help me understand what’s missing and what needs improving. If you’d like to support the project, I’d love to see you on Instagram.",
   'about.instagram': "Instagram",
   'about.website': "My website",
+  'about.privacy': "Privacy policy",
+  'about.support': "Support",
   'start.open': 'Open photo',
   'start.camera': 'Camera',
   'start.newPhoto': 'Another photo',

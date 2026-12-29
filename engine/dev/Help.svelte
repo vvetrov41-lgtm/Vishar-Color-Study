@@ -131,6 +131,8 @@
       <div class="about-links">
         <a href="https://www.instagram.com/vladimir_vishar/" target="_blank" rel="noopener noreferrer">{t('about.instagram')}: @vladimir_vishar</a>
         <a href="https://vishartattoo.com/" target="_blank" rel="noopener noreferrer">{t('about.website')}: vishartattoo.com</a>
+        <a href={__IOS_BUILD__ ? 'https://vishar-color-study.pages.dev/privacy/' : './privacy/'} target="_blank" rel="noopener noreferrer">{t('about.privacy')}</a>
+        <a href={__IOS_BUILD__ ? 'https://vishar-color-study.pages.dev/support/' : './support/'} target="_blank" rel="noopener noreferrer">{t('about.support')}</a>
       </div>
     </div>
   {/if}

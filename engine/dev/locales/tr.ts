@@ -46,6 +46,8 @@ export const tr: Record<keyof typeof ru, string> = {
   'about.feedback': "Color Lab, henüz geliştirme aşamasının başında olan bağımsız bir proje. Şu anda ücretsiz ve sponsoru yok. Geri bildirimleriniz ve hata bildirimleriniz nelerin eksik olduğunu ve neleri iyileştirmem gerektiğini anlamama yardımcı oluyor. Projeyi desteklemek isterseniz sizi Instagram’da görmekten mutluluk duyarım.",
   'about.instagram': "Instagram",
   'about.website': "Web sitem",
+  'about.privacy': "Gizlilik politikası",
+  'about.support': "Destek",
   'start.open': 'Fotoğraf aç',
   'start.camera': 'Kamera',
   'start.newPhoto': 'Başka fotoğraf',

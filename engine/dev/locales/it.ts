@@ -45,6 +45,8 @@ export const it: Record<keyof typeof ru, string> = {
   'about.feedback': "Color Lab è un progetto indipendente ancora nelle prime fasi di sviluppo. Al momento l’app è gratuita e non ha sponsor. I vostri commenti e le segnalazioni di errori mi aiutano a capire cosa manca e cosa va migliorato. Se volete sostenere il progetto, mi farà piacere ritrovarvi su Instagram.",
   'about.instagram': "Instagram",
   'about.website': "Il mio sito",
+  'about.privacy': "Informativa sulla privacy",
+  'about.support': "Assistenza",
   'start.open': 'Apri foto',
   'start.camera': 'Fotocamera',
   'start.newPhoto': 'Altra foto',

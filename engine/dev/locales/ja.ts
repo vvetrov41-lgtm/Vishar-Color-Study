@@ -45,6 +45,8 @@ export const ja: Record<keyof typeof ru, string> = {
   'about.feedback': "Color Labは、まだ開発の初期段階にある独立したプロジェクトです。現在は無料で利用でき、スポンサーはいません。皆さんからのご意見や不具合の報告は、足りない機能や改善点を見つける助けになります。プロジェクトを応援してくださる方は、Instagramでお会いできたらうれしいです。",
   'about.instagram': "Instagram",
   'about.website': "私のウェブサイト",
+  'about.privacy': "プライバシーポリシー",
+  'about.support': "サポート",
   'start.open': '写真を開く',
   'start.camera': 'カメラ',
   'start.newPhoto': '別の写真',
