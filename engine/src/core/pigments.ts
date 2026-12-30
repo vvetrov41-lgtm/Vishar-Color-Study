@@ -10,6 +10,7 @@
 import { enc, labToSrgb, SRGB_TO_LINEAR, srgbToLab } from './color';
 import { deltaE2000, type Lab } from './colorinfo';
 import catalogue from './inks.json';
+import { IOS_BUILD } from './appname';
 import { findRecipes, type Recipes } from './mixing';
 import type { SimplifyParams } from './simplify';
 
@@ -84,7 +85,7 @@ export interface PigmentParams {
   tonesL: number[];
 }
 
-export const DEFAULT_PIGMENTS: PigmentParams = { mode: 'color', blend: true, source: 'photo', focus: -1, focusMix: false, brand: INK_BRANDS[0] ?? '', maxInks: 4, keepHue: true, details: 3, farDE: 10, excluded: [], include: [], series: -1, tonesL: [75, 55, 35, 12] };
+export const DEFAULT_PIGMENTS: PigmentParams = { mode: IOS_BUILD ? 'bg' : 'color', blend: true, source: 'photo', focus: -1, focusMix: false, brand: INK_BRANDS[0] ?? '', maxInks: 4, keepHue: true, details: 3, farDE: 10, excluded: [], include: [], series: -1, tonesL: [75, 55, 35, 12] };
 
 /** Evenly spaced tones for n dilutions, light to dark, the last one black. */
 export const evenTones = (n: number): number[] => Array.from({ length: n }, (_, i) => Math.round(80 - (i * (80 - 12)) / Math.max(1, n - 1)));
