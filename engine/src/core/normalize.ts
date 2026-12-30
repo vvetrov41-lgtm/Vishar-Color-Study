@@ -9,6 +9,7 @@ import { validManual, type ValuesParams } from './values';
 import { DEFAULT_VIEW, type PrintSettings, type ViewState } from './view';
 import { normalizeEdits } from './edit';
 import { MAX_SHEETS } from './sheets';
+import { IOS_BUILD } from './appname';
 
 export const DEFAULT_PRINT: PrintSettings = { mode: 'auto', orient: 'auto', marginMm: 5, overlapMm: 10, mirror: false, sheets: [] };
 
@@ -79,6 +80,9 @@ export function normalizeView(raw: unknown): ViewState {
   const n = obj(r.notan), tm = obj(r.temperature), hl = obj(r.highlight), sm = obj(r.simplify), dr = obj(r.drawing), tt = obj(r.tattoo);
   const T = D.tattoo, con = obj(tt.contrast), pg = obj(tt.pigments), ln = obj(tt.lines), ds = obj(tt.distance), sp = obj(tt.spread), sk = obj(tt.skin);
   const tones = list(pg.tonesL), own = triple(sk.own, 0, 255), cal = list(sk.cal);
+  // A saved catalogue-based view is not equivalent to a manual grey-tone view.
+  // Native v1 reopens that unsupported tool as Design, keeping the source photo.
+  const nativeColour = IOS_BUILD && pg.mode !== 'bg';
   return {
     // Absent in old projects and stays absent.
     ...(r.print !== null && typeof r.print === 'object' ? { print: normalizePrint(r.print) } : {}),
@@ -116,7 +120,7 @@ export function normalizeView(raw: unknown): ViewState {
       invert: bool(dr.invert, D.drawing.invert),
     },
     tattoo: {
-      tool: one(tt.tool, ['design', 'contrast', 'pigments', 'lines', 'distance', 'spread', 'skin'] as const, T.tool),
+      tool: nativeColour && tt.tool === 'pigments' ? 'design' : one(tt.tool, ['design', 'contrast', 'pigments', 'lines', 'distance', 'spread', 'skin'] as const, T.tool),
       widthCm: num(tt.widthCm, T.widthCm, 0.1, 1000),
       contrast: {
         levels: int(con.levels, T.contrast.levels, 0, 5),
@@ -127,19 +131,19 @@ export function normalizeView(raw: unknown): ViewState {
         bw: bool(con.bw, T.contrast.bw),
       },
       pigments: {
-        mode: one(pg.mode, ['color', 'bg'] as const, T.pigments.mode),
+        mode: IOS_BUILD ? 'bg' : one(pg.mode, ['color', 'bg'] as const, T.pigments.mode),
         blend: bool(pg.blend, T.pigments.blend),
         source: one(pg.source, ['photo', 'patches'] as const, T.pigments.source),
-        focus: int(pg.focus, T.pigments.focus, -3, 1000),
-        focusMix: bool(pg.focusMix, false),
-        brand: typeof pg.brand === 'string' ? pg.brand : T.pigments.brand,
+        focus: IOS_BUILD ? -1 : int(pg.focus, T.pigments.focus, -3, 1000),
+        focusMix: !IOS_BUILD && bool(pg.focusMix, false),
+        brand: IOS_BUILD ? '' : typeof pg.brand === 'string' ? pg.brand : T.pigments.brand,
         maxInks: int(pg.maxInks, T.pigments.maxInks, 1, 16),
         keepHue: bool(pg.keepHue, T.pigments.keepHue ?? true),
         details: int(pg.details, T.pigments.details, 0, 8),
         farDE: num(pg.farDE, T.pigments.farDE, 0, 100),
-        excluded: strings(pg.excluded),
-        include: strings(pg.include),
-        series: int(pg.series, T.pigments.series, -1, 1000),
+        excluded: IOS_BUILD ? [] : strings(pg.excluded),
+        include: IOS_BUILD ? [] : strings(pg.include),
+        series: IOS_BUILD ? -1 : int(pg.series, T.pigments.series, -1, 1000),
         tonesL: tones.length >= 2 && tones.length <= 6 && tones.every((v) => Number.isFinite(v))
           ? tones.map((v) => num(v, 0, 0, 95)) : [...T.pigments.tonesL],
       },

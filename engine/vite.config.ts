@@ -1,7 +1,8 @@
 import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { execSync } from 'node:child_process';
-import { createReadStream, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { extname } from 'node:path';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -25,21 +26,40 @@ const SHARED: Record<string, URL> = {
 };
 const MIME: Record<string, string> = { '.jpg': 'image/jpeg', '.heic': 'image/heic', '.png': 'image/png' };
 
-function sharedFiles(): Plugin {
+function sharedFiles(ios: boolean): Plugin {
+  // The small synthetic Flash example is retained for onboarding; native delivery
+  // does not package the diagnostics or the other web examples.
+  const files = ios ? { 'fixtures/flash_1k.png': SHARED['fixtures/flash_1k.png'] } as Record<string, URL> : SHARED;
   return {
     name: 'engine-shared-files',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const key = decodeURIComponent((req.url ?? '').split('?')[0].replace(/^\//, ''));
-        const src = SHARED[key];
+        const src = files[key];
         if (!src) return next();
         res.setHeader('Content-Type', MIME[extname(key)] ?? 'application/octet-stream');
         createReadStream(src).pipe(res);
       });
     },
     generateBundle() {
-      for (const [fileName, src] of Object.entries(SHARED)) {
+      for (const [fileName, src] of Object.entries(files)) {
         this.emitFile({ type: 'asset', fileName, source: readFileSync(src) });
+      }
+    },
+  };
+}
+
+// Explicit native public inventory. Vite's default public-directory copying is
+// disabled for this mode: art-paints.json is never emitted. Optional legal assets
+// may be added by the separately reviewed release packet.
+function nativePublicFiles(): Plugin {
+  const required = ['manifest.webmanifest', 'icon-192.png', 'apple-touch-icon.png', 'icon-512.png', 'v-light.png', 'v-dark.png', 'wordmark-white.webp', 'wordmark-black.webp', 'start-sample.webp'];
+  const optional = ['third-party-notices.txt', 'privacy/index.html', 'support/index.html'];
+  return {
+    name: 'engine-native-public-files',
+    generateBundle() {
+      for (const fileName of [...required, ...optional.filter((n) => existsSync(new URL('./public/' + n, import.meta.url)))]) {
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL('./public/' + fileName, import.meta.url)) });
       }
     },
   };
@@ -66,11 +86,14 @@ function serviceWorker(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [svelte(), sharedFiles(), serviceWorker()],
+  plugins: [svelte(), sharedFiles(mode === 'ios'), ...(mode === 'ios' ? [nativePublicFiles()] : [serviceWorker()])],
+  // Exact import replacement applies to the main and Worker Vite/Rollup graphs.
+  // No brand records from the web catalogue can enter the native JS chunks.
+  resolve: { alias: mode === 'ios' ? [{ find: './inks.json', replacement: fileURLToPath(new URL('./src/core/inks-native-empty.json', import.meta.url)) }] : [] },
   define: {
     __ENGINE_VERSION__: JSON.stringify(version),
     __IOS_BUILD__: JSON.stringify(mode === 'ios'),
   },
   worker: { format: 'es' },
-  build: { target: ['safari16', 'es2022'], sourcemap: false },
+  build: { target: ['safari16', 'es2022'], sourcemap: false, copyPublicDir: mode !== 'ios' },
 }));

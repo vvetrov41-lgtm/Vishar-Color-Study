@@ -34,12 +34,12 @@
 
   const VERSION = __ENGINE_VERSION__;
   // Built-in examples for everyone; the 12/48 MP synthetic photos only with diagnostics on.
-  const SAMPLES: Array<[Key, string]> = [
+  const SAMPLES = ([
     ['sample.stilllife', 'fixtures/stilllife_1k.png'],
     ['sample.landscape', 'fixtures/landscape_1k.png'],
     ['sample.flash', 'fixtures/flash_1k.png'],
     ['sample.portrait', 'fixtures/portrait_1k.png'],
-  ];
+  ] as Array<[Key, string]>).filter(([, url]) => !IOS_BUILD || url === 'fixtures/flash_1k.png');
   const BIG_SAMPLES: Array<[string, string]> = [
     ['12 MP JPEG', 'samples/synth_12mp.jpg'],
     ['12 MP HEIC', 'samples/synth_12mp.heic'],
@@ -318,7 +318,7 @@
   const tip: Key | undefined = $derived.by(() => {
     if (tips.off) return undefined;
     const list: Key[] = mode === 'photo' ? ['tip.tap', 'tip.study']
-      : mode === 'color' ? ['tip.loupe', 'tip.palette']
+      : mode === 'color' ? (IOS_BUILD ? ['tip.loupe'] : ['tip.loupe', 'tip.palette'])
       : mode === 'tattoo' ? ['tip.width']
       : mode === 'print' ? ['tip.print', 'tip.sheets']
       : section === 'values' ? ['tip.tones', 'tip.bounds', 'tip.tags'] : section === 'notan' ? ['tip.notan'] : [];
@@ -913,7 +913,7 @@
   }
   /** `any`: the catalogue is wanted even with no paint type chosen for the palette. */
   async function loadArtCat(any = false) {
-    if ((!artSet.type && !any) || artCat) return;
+    if (IOS_BUILD || (!artSet.type && !any) || artCat) return;
     artErr = '';
     try {
       const res = await fetch('art-paints.json');
@@ -1801,7 +1801,7 @@
 
 <!-- One photo input for every «open» button, first in the page: scripts and the camera share it. -->
 <input id="photo-input" class="vh" type="file" accept="image/*,.heic,.heif,.dng" onchange={(e) => onFile(e)} />
-<input id="paint-input" class="vh" type="file" accept="image/*,.heic,.heif,.dng" tabindex="-1" aria-hidden="true" bind:this={paintInput} onchange={(e) => onFile(e, openPaints)} />
+{#if !IOS_BUILD}<input id="paint-input" class="vh" type="file" accept="image/*,.heic,.heif,.dng" tabindex="-1" aria-hidden="true" bind:this={paintInput} onchange={(e) => onFile(e, openPaints)} />{/if}
 <input id="camera-input" class="vh" type="file" accept="image/*" capture="environment" onchange={(e) => onFile(e)} />
 <input id="project-input" class="vh" type="file" accept=".vishar,application/octet-stream" onchange={onProjectFile} />
 
@@ -1915,7 +1915,7 @@
             {#if v === 'palette'}
               <span class="palthumb" data-testid="palette-thumb" aria-hidden="true">{#each palette?.dominant ?? [] as sw}<i style="background: {sw.hex}"></i>{:else}{#each ['#c9573f', '#e2a93b', '#5e8c61', '#3f6f9e', '#6d4c7d'] as c}<i style="background: {c}"></i>{/each}{/each}</span>
             {:else if thumbs2[v]}<canvas use:drawThumb={thumbs2[v]} aria-hidden="true"></canvas>{/if}
-            {#if v === 'palette'}{t('art.matchTitle')}<small>{t('tab.palette')}</small>{:else}{t(tabKey(v))}{/if}
+            {#if v === 'palette' && !IOS_BUILD}{t('art.matchTitle')}<small>{t('tab.palette')}</small>{:else}{t(tabKey(v))}{/if}
           </button>
         {/each}
       </nav>
@@ -1923,8 +1923,8 @@
     <div class="panel">
       {#if opened}
         <button class="grab" aria-label={t('panel.size')} aria-expanded={panel !== 'min'} onpointerdown={grabDown} onpointerup={grabUp} onpointercancel={() => (grabY = null)} onkeydown={grabKey}>
-          <b>{section === 'palette' ? t('art.matchTitle') : t(tabKey(section))}</b>
-          <span>{section === 'palette' ? t('tab.palette') : section === 'values' ? `${vs.values.levels} · ${vs.values.scale === 'lstar' ? 'L*' : 'luma'}` : section === 'original' ? photoName : ''}{draftFailed ? ` · ${t('draft.failed')}` : ''}</span>
+          <b>{section === 'palette' && !IOS_BUILD ? t('art.matchTitle') : t(tabKey(section))}</b>
+          <span>{section === 'palette' && !IOS_BUILD ? t('tab.palette') : section === 'values' ? `${vs.values.levels} · ${vs.values.scale === 'lstar' ? 'L*' : 'luma'}` : section === 'original' ? photoName : ''}{draftFailed ? ` · ${t('draft.failed')}` : ''}</span>
           <i aria-hidden="true">{panel === 'full' ? '▾' : '▴'}</i>
         </button>
       {/if}
@@ -1944,8 +1944,8 @@
         {:else if !opened}
     <section class="card start">
       <div class="hero"><img src="wordmark-white.webp" alt="Vishar" width="900" height="600" /><span>{APP_NAME}</span></div>
-      <button class="paintentry" data-testid="start-paints" onclick={() => paintInput?.click()} disabled={!engine || !!busy} aria-describedby="start-paints-hint">{t('art.matchTitle')}</button>
-      <p class="muted" id="start-paints-hint">{t('start.paintsHint')}</p>
+      {#if !IOS_BUILD}<button class="paintentry" data-testid="start-paints" onclick={() => paintInput?.click()} disabled={!engine || !!busy} aria-describedby="start-paints-hint">{t('art.matchTitle')}</button>
+      <p class="muted" id="start-paints-hint">{t('start.paintsHint')}</p>{/if}
       <figure class="tri">
         <img src="start-sample.webp" alt="" width="800" height="600" />
         <figcaption><span>{t('start.tri.photo')}</span><span>{t('start.tri.tone')}</span><span>{t('start.tri.contour')}</span></figcaption>
@@ -1995,7 +1995,7 @@
 
   {#if section === 'palette' && opened}
   <section class="card controls">
-    <p class="muted">{t('art.steps')} {@render i('artPaints')}</p>
+    {#if !IOS_BUILD}<p class="muted">{t('art.steps')} {@render i('artPaints')}</p>
     <div class="row">
       <div class="seg" role="group" aria-label={t('art.paints')} data-testid="art-types">
         <button class:active={!artSet.type} aria-pressed={!artSet.type} onclick={() => chooseArtType('')}>{t('art.none')}</button>
@@ -2019,6 +2019,7 @@
           {#each artBrands as b}<button class:active={artSet.brand === b} aria-pressed={artSet.brand === b} onclick={() => (artSet.brand = b)}>{b}</button>{/each}
         </div>
       </div>
+    {/if}
     {/if}
     {#if palette}
       <div class="seg">
@@ -2250,14 +2251,14 @@
       {:else if tt.tool === 'pigments'}
         {@const pg = tt.pigments}
         <div class="row">
-          <span>{t('pig.mode')} {@render i('pig.mode')}</span>
+          <span>{t('pig.mode')} {#if !IOS_BUILD}{@render i('pig.mode')}{/if}</span>
           <div class="seg">
-            <button class:active={pg.mode === 'color'} onclick={() => (vs.tattoo.pigments = { ...vs.tattoo.pigments, mode: 'color', focus: -1 })}>{t('pig.color')}</button>
+            {#if !IOS_BUILD}<button class:active={pg.mode === 'color'} onclick={() => (vs.tattoo.pigments = { ...vs.tattoo.pigments, mode: 'color', focus: -1 })}>{t('pig.color')}</button>{/if}
             <button class:active={pg.mode === 'bg'} onclick={() => (vs.tattoo.pigments = { ...vs.tattoo.pigments, mode: 'bg', focus: -1 })}>Black & Grey</button>
           </div>
         </div>
-        <label class="row check"><input type="checkbox" bind:checked={vs.tattoo.pigments.blend} /> {pg.mode === 'color' ? t('pig.blendColor') : t('pig.blendBg')} {@render i('pig.blend')}</label>
-        {#if pg.mode === 'color'}
+        <label class="row check"><input type="checkbox" bind:checked={vs.tattoo.pigments.blend} /> {pg.mode === 'color' ? t('pig.blendColor') : t('pig.blendBg')} {#if !IOS_BUILD}{@render i('pig.blend')}{/if}</label>
+        {#if !IOS_BUILD && pg.mode === 'color'}
           <label class="row"><span>{t('pig.brand')} {@render i('pig.brand')}</span>
             <select bind:value={vs.tattoo.pigments.brand}>
               {#each INK_BRANDS as b}<option value={b}>{b}</option>{/each}
@@ -2290,12 +2291,12 @@
             </div>
           {/if}
         {:else}
-          <label class="row"><span>{t('pig.series')} {@render i('pig.series')}</span>
+          {#if !IOS_BUILD}<label class="row"><span>{t('pig.series')} {@render i('pig.series')}</span>
             <select value={pg.series} onchange={(e) => setSeries(+(e.currentTarget as HTMLSelectElement).value)}>
               <option value={-1}>{t('pig.ownTones')}</option>
               {#each GREY_SERIES as g, k}<option value={k}>{g.brand} · {g.series} ({g.names.length})</option>{/each}
             </select>
-          </label>
+          </label>{/if}
           {#if pg.series < 0}
             <label class="row"><span>{t('pig.tones')}</span> <b>{pg.tonesL.length}</b><input type="range" min="2" max="6" value={pg.tonesL.length} oninput={(e) => (vs.tattoo.pigments.tonesL = evenTones(+(e.currentTarget as HTMLInputElement).value))} /></label>
           {/if}
@@ -2304,7 +2305,7 @@
           {/each}
         {/if}
         <div class="row">
-          <span>{t('pig.source')} {@render i('pig.source')}</span>
+          <span>{t('pig.source')} {#if !IOS_BUILD}{@render i('pig.source')}{/if}</span>
           <div class="seg">
             <button class:active={pg.source === 'photo'} onclick={() => (vs.tattoo.pigments.source = 'photo')}>{t('pig.sourcePhoto')}</button>
             <button class:active={pg.source === 'patches'} onclick={() => (vs.tattoo.pigments.source = 'patches')}>{t('pig.sourcePatches')}</button>
@@ -2313,7 +2314,7 @@
         {#if pg.source === 'patches'}
           <label class="row"><span>{t('common.details')} {@render i('simp.details')}</span> <b>{pg.details + 1}</b><input type="range" min="0" max="8" bind:value={vs.tattoo.pigments.details} /></label>
         {/if}
-        <p class="muted">{t('pig.hint')} {@render i('pig.alt')}</p>
+        {#if !IOS_BUILD}<p class="muted">{t('pig.hint')} {@render i('pig.alt')}</p>{/if}
       {:else if tt.tool === 'lines'}
         <p class="muted">{t('lin.hint')}</p>
         <div class="row">
@@ -2379,7 +2380,7 @@
             {@render i('skin.png')}
           </div>
           <label class="row check"><input type="checkbox" bind:checked={vs.tattoo.skin.use} /> {t('skin.use')} {@render i('skin.use')}</label>
-          {#if sk.use}
+          {#if sk.use && !IOS_BUILD}
             <div class="row"><button class="primary" onclick={() => (vs.tattoo.tool = 'pigments')}>{t('skin.toPigments')}</button></div>
           {/if}
         {/if}
@@ -2650,7 +2651,7 @@
             </div>
           {/each}
         {/if}
-      {:else if section === 'original'}
+      {:else if !IOS_BUILD && section === 'original'}
         <div data-testid="pick-art">
           {@render pickCard('art', t('pick.art'))}
           {#if pickOpen.art}
@@ -2726,7 +2727,7 @@
           <button class="primary" disabled>{t('mix.run')}</button>
           <p class="muted">{t('mix.notOpaque')}</p>
         {/if}
-      {:else}
+      {:else if !IOS_BUILD}
         <p class="muted">{t('card.choosePaints')}</p>
         <p class="muted">{t('mix.fromAll')} {@render i('mix')}</p>
         <button class="primary" disabled>{t('mix.run')}</button>
@@ -3081,7 +3082,7 @@
       {#if k === 'lines'}<button class:active={current === 'drawing'} aria-pressed={current === 'drawing'} onclick={openTattooDrawing}>{t('tab.drawing')}</button>{/if}
       <button class:active={current === k} aria-pressed={current === k} onclick={() => openTool(k)}>{t(key)}</button>
     {/each}
-    {@render i('tat.tool')}
+    {#if !IOS_BUILD}{@render i('tat.tool')}{/if}
   </div>
 {/snippet}
 

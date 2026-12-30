@@ -5,6 +5,7 @@
 import { i18n, t, type Key, type Lang } from '../i18n.svelte';
 import { toneText, type ToneKey } from './tone';
 import { PRINT_STRINGS, type PrintKey } from './print';
+import { IOS_BUILD } from '../../src/core/appname';
 
 export type HelpSection = 'photo' | 'study' | 'color' | 'tattoo' | 'print';
 export const HELP_SECTIONS: HelpSection[] = ['photo', 'study', 'color', 'tattoo', 'print'];
@@ -47,7 +48,8 @@ export function fillPlaceholders(text: string): string {
 /** The help sheet content in the current language, with placeholders resolved. */
 export function helpContent(section: HelpSection) {
   const lang = i18n.lang;
-  return HELP[section].map((item) => ({
+  // The catalogue-mixing lesson links to a feature not included in native v1.
+  return HELP[section].filter((item) => !IOS_BUILD || !item[lang].paras.some((p) => p.includes('{paints}'))).map((item) => ({
     title: fillPlaceholders(item[lang].title),
     paras: item[lang].paras.map(fillPlaceholders),
   }));
